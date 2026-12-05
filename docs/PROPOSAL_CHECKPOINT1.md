@@ -4,8 +4,8 @@
 - **Builder:** Mevlana Yalcin (`@mevlanayalcin`), Solo Independent Developer
 - **Repository:** `https://github.com/mevlanayalcin/cycletithe` (MIT)  
 - **Verified CI:** `https://github.com/mevlanayalcin/cycletithe/actions/runs/47551700991` (`completed / success`, 17/17 tests + deterministic WASM replay)  
-- **Testnet Owner Coldkey SS58 (`cycletithe_owner`, unfunded awaiting faucet):** `5DCUfYZRNmVkZtdSu8xoKGaUrnEvY2aavp2yacdBpKRJbaJi` (telemetry in `docs/TESTNET_STATUS.md`)
-- **Status Summary:** Core engine, Rust/WASM meter, 4 task suites, Fuel & Paid-Cost vs Native benchmark (`paid_cost_pearson=0.9015`, `per_task_sel=4/4`), 10-epoch adversarial simulation, offline Bittensor `11.3.8` validator/miner HTTP loop, and verification console are `reproducible locally`. Testnet Subtensor reachability is `live`; live NetUID registration and external kernel bounties remain `planned` for Checkpoint #2 (Dec 13–22) and post-hackathon rollout.
+- **Live Finney Testnet Subnet:** **`NetUID 673`** (`register_subnet` `8596581-0007`, `start_call` `8596587-0006`, `add_stake` `8596609-0006`, UID 1 `burned_register` `8596626-0007`, `set_channel_commitment` `8596630-0007`, Drand timelock `set_weights` `8596688-0006`); Owner Coldkey `5DCUfYZRNmVkZtdSu8xoKGaUrnEvY2aavp2yacdBpKRJbaJi` (telemetry & hashes in `docs/TESTNET_STATUS.md`)
+- **Status Summary:** Core engine, Rust/WASM meter, 4 task suites, Fuel & Paid-Cost vs Native benchmark (`paid_cost_pearson=0.9015`, `per_task_sel=4/4`), 10-epoch adversarial simulation, offline Bittensor `11.3.8` validator/miner HTTP loop, and verification console are `reproducible locally`. Live Finney Testnet **`NetUID 673`** is `live` with verified identity, `start_call`, multi-UID registration (`UID 0` & `UID 1`), on-chain `set_channel_commitment` readback, and Drand timelocked `set_weights`; continuous multi-epoch validator loops and external kernel bounties continue in Checkpoint #2 (Dec 13–22).
 
 ---
 
@@ -71,7 +71,7 @@ All metrics below are directly measured by `scripts/measure_correlation.py` (AMD
 | Pipeline / Milestone | Status | Evidence / Next Action |
 |---|---|---|
 | 4 reference kernel tasks (`int8_quant_dot`, `json_ndjson_scan`, `merkle_blake3_batch`, `rle_delta_codec`) | `reproducible locally` | Open Rust crates inside `tasks/` with full WASM + Zen 5 benchmark receipts |
-| Dedicated Testnet NetUID deployment & multi-epoch live `commit_weights` | `planned` | Checkpoint #2 (Dec 13–22): fund dedicated Testnet wallet, verify UID 0 owner-burn hotkey on-chain, publish Testnet NetUID + Metagraph receipts |
+| Dedicated Testnet NetUID (`673`) deployment, channel commitment & Drand `set_weights` | `live` | Registered `NetUID 673` (`8596581-0007`), `UID 0` permit + `UID 1` commitment (`8596630-0007`), Drand timelocked `set_weights` (`8596688-0006`); multi-epoch daemon rollout continues in Checkpoint #2 |
 | External kernel maintainers (frozen holdout corpus + maintainer merge criteria) | `planned` | Zero fabricated customers or paid pilots claimed; outreach starts after Checkpoint #2 Testnet receipts go live |
 
 ---

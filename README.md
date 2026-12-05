@@ -17,8 +17,8 @@ Verifiable compute and algorithmic code-optimization subnet for Bittensor (`wasm
 | 10-epoch adversarial simulation & SN83 counterfactual (`cycletithe/sim/adversarial_sim.py`) | `reproducible locally` | Deterministic SHA-verified JSON replay, 20-UID Sybil share `0.0000` vs `97.6%` synthetic SN83 |
 | Validator / Miner HTTP runtime (`bittensor==11.3.8`, FastAPI Axon) | `reproducible locally` | Offline commit-seed-reveal-SQLite + restart hydration tests in `tests/test_subnet_protocol.py` |
 | Verification console & simulator (`web/app.py`, `web/index.html`) | `reproducible locally` | **SIMULATION — NO CHAIN TRANSACTION** (`tests/test_web.py`) |
-| Testnet Subtensor handshake (`wss://test.finney.opentensor.ai:443`) | `live` | Reachable via `Subtensor("test")`; dedicated Testnet wallets & NetUID registration tracked for Checkpoint #2 |
-| Live Testnet NetUID continuous emission & external kernel bounties | `planned` | Target for Checkpoint #2 (Dec 13–22, 2026) after faucet funding |
+| Live Finney Testnet deployment (**`NetUID 673`**) | `live` | Registered `NetUID 673` (`8596581-0007`), identity (`8596584-0007`), `start_call` (`8596587-0006`), UID 0 stake (`8596609-0006`), UID 1 reg (`8596626-0007`), channel commitment (`8596630-0007`), Drand timelock `set_weights` (`8596688-0006`); receipts in [docs/TESTNET_STATUS.md](docs/TESTNET_STATUS.md) |
+| Continuous multi-epoch emission & external kernel bounties | `planned` | Target for Checkpoint #2 (Dec 13–22, 2026) extending live `NetUID 673` |
 
 ---
 

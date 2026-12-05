@@ -1,21 +1,24 @@
 # CycleTithe — Live Testnet & Verification Status
 
 - **Network:** Bittensor Finney Testnet (`wss://test.finney.opentensor.ai:443`)
-- **Latest Observed Testnet Telemetry (`live_subtensor`):**
-  - Block: `8595975` (`tempo = 99`, `epoch_index = 86083`)
-  - Subnet Registration Lock Cost: `τ1.000000000`
-  - Commit-Reveal Enabled (NetUID 1 sample read): `true`
-  - Live Drand Quicknet Beacon (`api.drand.sh`): Round `34563547`
+- **Live Registered Subnet:** **`NetUID 673`** (`CycleTithe`, state `STARTED`, `tempo = 360`, `pool_emission_enabled = True`, `commit_reveal_weights_enabled = True`, `commit_reveal_period = 1`)
+- **Verified On-Chain Extrinsics (Observed via `bittensor==11.3.8`):**
+  - `register_subnet`: Extrinsic `8596581-0007` (`block_hash`: `0xe5a374f3e3e17c4c0755a9ae140906e679e2c2e84a74b79637436bf1664ad57c`, `registration_mode = immediate`, registered at block `8596581`, lock cost `τ1.000000000`, fee `τ0.001731779`)
+  - `set_subnet_identity`: Extrinsic `8596584-0007` (`block_hash`: `0xad7f5f78561766f9cf8cd295e4a6825868668e52c6ef25ed2920c2c9310c0053`, `subnet_name = CycleTithe`, `github_repo = https://github.com/mevlanayalcin/cycletithe`, `subnet_url = https://www.hackquest.io/projects/CycleTithe`)
+  - `start_call`: Extrinsic `8596587-0006` (`block_hash`: `0x5beea0b8e20a05af733f6249238a4e9b8db01d93e342506b9d59fd96e97ac692`, event `FirstEmissionBlockNumberSet (673, 8596588)`)
+  - `add_stake` (`cycletithe_owner` -> `owner_hk`, `0.20 τ`): Extrinsic `8596609-0006` (`block_hash`: `0x131aab218bb65b5954bdd99b64ea51ddad0f6aadc83a1a5f213af104200f2ba2`, `StakeAdded`: `318562528485 rao` alpha on NetUID `673`, `UID 0` holds `validator_permit = True`)
+  - `burned_register` (`cycletithe_miner1` -> `miner1_hk`, `UID 1`): Extrinsic `8596626-0007` (`block_hash`: `0x3b4295bc7dae8c3297b3beb9e35bc1fec881931cdd7ecedee12237c2c719c926`)
+  - `set_channel_commitment` (`cycletithe_miner1` UID `1`, `mechid = 0`, `channel = 0`): Extrinsic `8596630-0007` (`block_hash`: `0x82518ff29ae7181f73e0135971ad4303b186a9a633e83feb375b94ee9a9f47dd`), verified on-chain readback `cycletithe:v1:merkle_batch:github.com/mevlanayalcin/cycletithe@845b996`
+  - `set_weights` (`cycletithe_owner` UID `0` -> UIDs `[0, 1]`, weights `[0.10, 0.90]` via Drand timelock commit-reveal): Extrinsic `8596688-0006` (`block_hash`: `0x41b848f6772023c63b0fe9bb0d8e356dd660b451b0f90a7ea57d3551df8f6782`, `reveal_round = 34567612`, `reveals_at = 2026-12-05T21:30:00Z`), verified via `sub.read("timelocked_weight_commits", netuid=673)`
 - **Dedicated Testnet Wallets (Public SS58 Only — stored outside repository at `~/.bittensor/wallets/`):**
-  - `cycletithe_owner` (`owner_hk`):
-    - Coldkey SS58: `5DCUfYZRNmVkZtdSu8xoKGaUrnEvY2aavp2yacdBpKRJbaJi` (`balance: τ0.000000000`)
+  - `cycletithe_owner` (`owner_hk`, **UID 0**, `validator_permit = True`):
+    - Coldkey SS58: `5DCUfYZRNmVkZtdSu8xoKGaUrnEvY2aavp2yacdBpKRJbaJi` (remaining free balance: `τ0.346958962`)
     - Hotkey SS58: `5ECa2JRiN7DztkwxjTpzEVcmy9qBAZdK6fUG3UX1Tt6HH84D`
-  - `cycletithe_val1` (`val1_hk`):
-    - Coldkey SS58: `5GvDsNHrTuGDHKQDSHbArAYncWXvEQWoC4tDuUjbp7LuYXVB` (`balance: τ0.000000000`)
-    - Hotkey SS58: `5EeEUjZdkc7H3nMU7iKQSNVp1JtrKBEcT9cKfcWcnR3fzsMR`
-  - `cycletithe_miner1` (`miner1_hk`):
-    - Coldkey SS58: `5Dw53pAphCU5EPFcV2uFyXtBmag21Qd42GLbWf4sSGH71hFb` (`balance: τ0.000000000`)
+  - `cycletithe_miner1` (`miner1_hk`, **UID 1**):
+    - Coldkey SS58: `5Dw53pAphCU5EPFcV2uFyXtBmag21Qd42GLbWf4sSGH71hFb` (remaining free balance: `τ0.216631384`)
     - Hotkey SS58: `5DUd5iusjRrEPJr18FQnfBEXTGSASieHLyajN7RiQfY7tDHC`
+  - `cycletithe_val1` (`val1_hk`, funded awaiting decayed registration burn `τ1.021469324`):
+    - Coldkey SS58: `5GvDsNHrTuGDHKQDSHbArAYncWXvEQWoC4tDuUjbp7LuYXVB` (free balance: `τ0.298784373`)
+    - Hotkey SS58: `5EeEUjZdkc7H3nMU7iKQSNVp1JtrKBEcT9cKfcWcnR3fzsMR`
 - **Next On-Chain Step (Checkpoint #2, Dec 13–22, 2026):**
-  - Fund `5DCUfYZRNmVkZtdSu8xoKGaUrnEvY2aavp2yacdBpKRJbaJi` with `>= 1.5 Test TAO` via the Bittensor Testnet Discord `#testnet-faucet` (since Discord was signed out on `upcloud`).
-  - Register dedicated Testnet NetUID via `bt.Subtensor("test").execute_tool("register_subnet", ...)`, verify `UID 0` owner-burn key binding, register `val1`/`miner1`, and publish live `commit_weights` receipts.
+  - Register `cycletithe_val1` (`5GvDsNHrTuGDHKQDSHbArAYncWXvEQWoC4tDuUjbp7LuYXVB`) once burn decays and run continuous multi-epoch validator/miner loops on `NetUID 673`.
