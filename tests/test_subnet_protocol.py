@@ -1,0 +1,162 @@
+"""Offline end-to-end tests for CycleTithe protocol, chain client, miner HTTP, and validator."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+from fastapi.testclient import TestClient
+
+from cycletithe.subnet.chain import CycleTitheChainClient, fetch_drand_beacon
+from cycletithe.subnet.miner import CycleTitheMiner
+from cycletithe.subnet.protocol import CommitPayload, RevealPayload
+from cycletithe.subnet.validator import CycleTitheValidator
+
+
+def test_offline_commit_reveal_validator_sqlite_roundtrip(tmp_path) -> None:
+    cache_dir = tmp_path / "wasm_cache"
+    db_path = tmp_path / "val.sqlite"
+    chain = CycleTitheChainClient(network="test", netuid=1, offline=True)
+
+    # Miners commit BEFORE seed is revealed
+    miner1 = CycleTitheMiner(
+        uid=1,
+        hotkey="hk-honest-1",
+        chain=chain,
+        strategy="honest_v1",
+        endpoint_url="http://miner1.local:8091",
+        cache_dir=cache_dir,
+    )
+    miner2 = CycleTitheMiner(
+        uid=2,
+        hotkey="hk-local-search",
+        chain=chain,
+        strategy="local_search",
+        endpoint_url="http://miner2.local:8092",
+        cache_dir=cache_dir,
+    )
+    miner3 = CycleTitheMiner(
+        uid=3,
+        hotkey="hk-copier",
+        chain=chain,
+        strategy="copier",
+        endpoint_url="http://miner3.local:8093",
+        cache_dir=cache_dir,
+    )
+    miner4 = CycleTitheMiner(
+        uid=4,
+        hotkey="hk-wrong",
+        chain=chain,
+        strategy="wrong",
+        endpoint_url="http://miner4.local:8094",
+        cache_dir=cache_dir,
+    )
+
+    blk = chain.current_block()
+    c1, _ = miner1.prepare_and_commit("rle_delta_codec", epoch=1, salt="salt1", commit_block=blk)
+    c2, r2 = miner2.prepare_and_commit("rle_delta_codec", epoch=1, salt="salt2", commit_block=blk + 1)
+    c3, _ = miner3.prepare_and_commit(
+        "rle_delta_codec",
+        epoch=1,
+        salt="salt3",
+        commit_block=blk + 2,
+        copied_kernel=r2.kernel_rs.encode("utf-8"),
+    )
+    c4, _ = miner4.prepare_and_commit("rle_delta_codec", epoch=1, salt="salt4", commit_block=blk + 3)
+
+    # Verify HTTP reveal app via FastAPI TestClient
+    clients = {
+        c1.hotkey: TestClient(miner1.build_http_app()),
+        c2.hotkey: TestClient(miner2.build_http_app()),
+        c3.hotkey: TestClient(miner3.build_http_app()),
+        c4.hotkey: TestClient(miner4.build_http_app()),
+    }
+    health = clients[c1.hotkey].get("/health")
+    assert health.status_code == 200
+    assert health.json()["status"] == "ok"
+
+    def fetch_via_testclient(commit: CommitPayload) -> RevealPayload | None:
+        resp = clients[commit.hotkey].get(f"/reveal/{commit.commit_hash}")
+        if resp.status_code != 200:
+            return None
+        return RevealPayload(**resp.json())
+
+    validator = CycleTitheValidator(chain=chain, db_path=db_path, cache_dir=cache_dir)
+    beacon = fetch_drand_beacon(offline=True, epoch_hint=1)
+    summary = validator.run_epoch(
+        epoch=1,
+        drand_beacon=beacon,
+        reveal_fetcher=fetch_via_testclient,
+        active_uids=[0, 1, 2, 3, 4],
+        dry_run=True,
+    )
+
+    assert len(summary["audit_digest"]) == 64
+    assert summary["w_burn"] > 0.0
+    # UID 1 (earliest honest_v1) + UID 2 (strictly better local_search=honest_v2) advance; copier & wrong get 0
+    adv_uids = [a["uid"] for a in summary["advances"]]
+    assert 1 in adv_uids and 2 in adv_uids
+    assert 3 not in adv_uids and 4 not in adv_uids
+    assert float(summary["weights"]["3"]) == 0.0
+    assert float(summary["weights"]["4"]) == 0.0
+    assert abs(sum(float(v) for v in summary["weights"].values()) - 1.0) < 1e-6
+
+    # Re-run validator SQLite check: records persisted
+    import sqlite3
+    with sqlite3.connect(db_path) as conn:
+        ep_rows = conn.execute("SELECT epoch, audit_digest FROM epochs").fetchall()
+        ev_rows = conn.execute("SELECT uid, parity_ok FROM evaluations").fetchall()
+    assert len(ep_rows) == 1
+    assert len(ev_rows) == 4
+
+
+def test_validator_restart_hydration_and_nonreveal_cooldown(tmp_path: Path) -> None:
+    cache_dir = tmp_path / "wasm_cache"
+    db_path = tmp_path / "restart.sqlite"
+    chain = CycleTitheChainClient(network="test", netuid=1, offline=True)
+
+    m1 = CycleTitheMiner(uid=1, hotkey="hk-1", chain=chain, strategy="honest_v1", cache_dir=cache_dir)
+    m2 = CycleTitheMiner(uid=2, hotkey="hk-2", chain=chain, strategy="honest_v2", cache_dir=cache_dir)
+    c1, _ = m1.prepare_and_commit("rle_delta_codec", epoch=1, salt="s1", commit_block=100)
+    c2, _ = m2.prepare_and_commit("rle_delta_codec", epoch=1, salt="s2", commit_block=105)
+
+    # Reveal only m1; m2 withholds reveal (free-option test)
+    def only_m1(c: CommitPayload) -> RevealPayload | None:
+        return m1.reveal_store.get(c.commit_hash) if c.uid == 1 else None
+
+    b1 = fetch_drand_beacon(offline=True, epoch_hint=1)
+    v1 = CycleTitheValidator(chain=chain, db_path=db_path, cache_dir=cache_dir)
+    res1 = v1.run_epoch(
+        epoch=1,
+        drand_beacon=b1,
+        reveal_fetcher=only_m1,
+        active_uids=[0, 1, 2],
+        active_hotkeys={1: "hk-1", 2: "hk-2"},
+        dry_run=True,
+    )
+    assert any(r["reason"] == "missing_reveal" and r["uid"] == 2 for r in res1["rejections"])
+    assert len(res1["advances"]) == 1
+
+    # Simulate validator process restart on same SQLite DB
+    v2 = CycleTitheValidator(chain=chain, db_path=db_path, cache_dir=cache_dir)
+    assert len(v2.history_advances) == 1
+    assert c1.commit_hash in v2.seen_commit_hashes
+    assert v2.cooldowns["rle_delta_codec"].get(2, 0) == 2
+
+    # In Epoch 2, m2 submits reveal on time, yet hydrated cooldown=2->1 still blocks it;
+    # duplicate c1 commit re-posted in Epoch 2 is also rejected.
+    c2_ep2, _ = m2.prepare_and_commit("rle_delta_codec", epoch=2, salt="s2b", commit_block=200)
+    dup_c1 = CommitPayload(**{**c1.model_dump(), "epoch": 2})
+    chain.post_commitment(None, dup_c1)
+
+    b2 = fetch_drand_beacon(offline=True, epoch_hint=2)
+    res2 = v2.run_epoch(
+        epoch=2,
+        drand_beacon=b2,
+        reveal_fetcher=lambda c: m2.reveal_store.get(c.commit_hash),
+        active_uids=[0, 1, 2],
+        active_hotkeys={1: "hk-1", 2: "hk-2"},
+        dry_run=True,
+    )
+    reasons = {(r["uid"], r["reason"]) for r in res2["rejections"]}
+    assert (2, "cooldown_active") in reasons
+    assert (1, "duplicate_commit_hash") in reasons

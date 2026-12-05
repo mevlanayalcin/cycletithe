@@ -1,0 +1,79 @@
+# CycleTithe
+
+Verifiable compute and algorithmic code-optimization subnet for Bittensor (`wasm32-wasip1` + Wasmtime deterministic fuel metering + telescoping frontier attribution).
+
+**Author:** `@mevlanayalcin` (solo entry, 2026 Bittensor Global Hackathon — Track 1: *Build a Subnet*)  
+**Repository:** `https://github.com/mevlanayalcin/cycletithe` (MIT)
+
+---
+
+## Component Status
+
+| Component | Status | Scope / Verification |
+|---|---|---|
+| Core incentive & hotkey-bound ledger math (`cycletithe/scoring.py`) | `reproducible locally` | 8 unit tests in `tests/test_scoring.py` |
+| Isolated Rust->WASM sandbox & Wasmtime meter (`sandbox.py`, `meter.py`) | `reproducible locally` | `rustc 1.100.1`, `wasmtime==51.0.0`, 4 tests in `tests/test_meter_and_sandbox.py` |
+| 4 Rust optimization tasks + Zen 5 vs Fuel benchmark (`scripts/measure_correlation.py`) | `reproducible locally` | `fuel_pearson=0.9132`, `paid_cost_pearson=0.9015`, `per_task_sel=4/4`, 12/12 adversaries rejected |
+| 10-epoch adversarial simulation & SN83 counterfactual (`cycletithe/sim/adversarial_sim.py`) | `reproducible locally` | Deterministic SHA-verified JSON replay, 20-UID Sybil share `0.0000` vs `97.6%` synthetic SN83 |
+| Validator / Miner HTTP runtime (`bittensor==11.3.8`, FastAPI Axon) | `reproducible locally` | Offline commit-seed-reveal-SQLite + restart hydration tests in `tests/test_subnet_protocol.py` |
+| Verification console & simulator (`web/app.py`, `web/index.html`) | `reproducible locally` | **SIMULATION — NO CHAIN TRANSACTION** (`tests/test_web.py`) |
+| Testnet Subtensor handshake (`wss://test.finney.opentensor.ai:443`) | `live` | Reachable via `Subtensor("test")`; dedicated Testnet wallets & NetUID registration tracked for Checkpoint #2 |
+| Live Testnet NetUID continuous emission & external kernel bounties | `planned` | Target for Checkpoint #2 (Dec 13–22, 2026) after faucet funding |
+
+---
+
+## Why CycleTithe Exists
+
+First-generation optimization subnets paid multiple UIDs in every epoch proportional to normalized performance or naive syntactic deduplication (`counts[artifact_hash]`). A single miner operating $N$ UIDs with whitespace/constant permutations bypassed syntactic deduplication and captured up to `97.6%` (`21 / 21.5`) in our synthetic per-UID baseline while contributing zero incremental speedup, and stale leaders retained weights after global progress stalled.
+
+CycleTithe fixes four failure modes structurally:
+
+1. **Telescoping marginal attribution anchored to standing champion:** Each epoch re-meters the current global champion binary on that epoch's post-commit **Drand Quicknet** seed $X_e$ (eliminating inter-epoch seed variance). Only net-new improvements passing `tick_eps = 0.005` earn positive $\Delta$; obfuscated clones and post-reveal copiers earn `0.0000`.
+2. **Deterministic Wasmtime metering without trusted clocks:** Candidates replace only `src/kernel.rs` (static gate banning `unsafe`, `extern`, `macro_rules!`, `include*`, `#[path]`, `#[cfg_attr]`, and std/core I/O), compile under `RLIMIT_CPU` and timeout guards with canonicalized build cache keys, and execute in fresh per-sample `wasmtime.Store` sandboxes counting full guest fuel from instantiation through `run`, peak pages (`<= 16 MiB`), grown pages, and Data sections (`<= 32 KiB`).
+3. **Dual tail gate + non-reveal cooldown:** Submissions must keep bit-exact parity across all $m$ Drand-seeded inputs and avoid regression below `-delta_floor` (`-0.02`) against **both** the canonical reference and the standing champion. Failures and selective non-reveals trigger `2`-epoch SQLite-persisted cooldowns.
+4. **Hotkey-bound decayed credit & UID 0 target weight:** Credits key strictly to `(hotkey -> active_uid)` (blocking UID reassignment/deregistration credit inheritance), decay exponentially (`0.97^age`), and route shortfall (`S_target = 2.0`) as target weight to `UID 0`.
+
+---
+
+## Measured Fuel / Paid-Cost vs AMD EPYC Zen 5 Native Results (`reproducible locally`)
+
+Measured via `scripts/measure_correlation.py` (`wasmtime 51.0.0` single-budget execution vs native `rustc 1.100.1 -C target-cpu=native` median of 80 runs after 10 warmup iterations):
+
+| Task (`bounty_weight`) | Variant | Fuel Speedup | Zen 5 Native Speedup | Paid Mean Log Gain | Min Sample Gain |
+|---|---|---:|---:|---:|---:|
+| `int8_quant_dot` (`0.35`) | `honest_v1` | `1.86x` | `2.77x` | `0.5054` | `0.3866` |
+| `int8_quant_dot` (`0.35`) | `honest_v2` | `2.17x` | `4.09x` | `0.6245` | `0.4782` |
+| `json_ndjson_scan` (`0.25`) | `honest_v1` | `6.51x` | `10.14x` | `1.7748` | `1.6440` |
+| `json_ndjson_scan` (`0.25`) | `honest_v2` | `17.02x` | `23.63x` | `2.5759` | `2.4755` |
+| `merkle_blake3_batch` (`0.20`) | `honest_v1` | `1.78x` | `1.49x` | `0.5575` | `0.5341` |
+| `merkle_blake3_batch` (`0.20`) | `honest_v2` | `2.39x` | `1.92x` | `0.8342` | `0.7931` |
+| `rle_delta_codec` (`0.20`) | `honest_v1` | `2.01x` | `2.51x` | `0.6679` | `0.6258` |
+| `rle_delta_codec` (`0.20`) | `honest_v2` | `2.34x` | `5.78x` | `0.8081` | `0.7169` |
+
+- **Aggregate correlation (all 8 variants):** Fuel Pearson `r = 0.9132` (`rho = 0.7381`); **Paid full-cost Pearson `r = 0.9015`** (`rho = 0.6190`); `determinism_verified = true` (0 fuel variance).
+- **Within-task selection accuracy:** **`4 / 4` tasks** — the higher-scoring paid-cost variant strictly matches the faster bare-metal Zen 5 binary in every task.
+- **Adversarial gates:** `12 / 12` adversarial kernels across all 4 tasks rejected (`4` wrong-parity `parity_mismatch`, `4` seed-overfit `tail_regression`, `4` 24 MiB allocation traps `wasm_trap`).
+
+---
+
+## Quickstart
+
+```bash
+# 1. Environment (Rust 1.100.1 + wasm32-wasip1, Python 3.12+)
+rustup target add wasm32-wasip1 --toolchain 1.100.1
+python -m venv .venv && .venv/bin/pip install -e . pytest
+
+# 2. Run full test suite (unit, WASM sandbox/meter, offline Bittensor, sim, web)
+PYTHONPATH=. .venv/bin/pytest -v
+
+# 3. Reproduce 10-epoch adversarial simulation & receipt hash
+PYTHONPATH=. .venv/bin/python -m cycletithe.sim.adversarial_sim
+
+# 4. Run Fuel / Paid-Cost vs Native Zen 5 benchmark & 12-adversary gate check
+PYTHONPATH=. .venv/bin/python scripts/measure_correlation.py
+
+# 5. Launch verification explorer & counterfactual simulator (SIMULATION — NO CHAIN TRANSACTION)
+PYTHONPATH=. .venv/bin/uvicorn web.app:app --host 127.0.0.1 --port 8080
+```
+
+See [docs/MECHANISM_SPEC.md](docs/MECHANISM_SPEC.md) for formal math and [docs/PROPOSAL_CHECKPOINT1.md](docs/PROPOSAL_CHECKPOINT1.md) for the Track 1 proposal.

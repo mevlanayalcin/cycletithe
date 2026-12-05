@@ -1,0 +1,188 @@
+import math
+
+from cycletithe.scoring import (
+    MinerEvalResult,
+    compute_cost,
+    compute_log_gain,
+    derive_epoch_seed,
+    make_commit_hash,
+    score_epoch_deltas,
+    simulate_sn83_naive_weights,
+    update_ledger_and_weights,
+    verify_commit_hash,
+)
+
+
+def _eval(uid: int, gain_ratio: float, block: int, artifact_hash: str = "art1", parity: bool = True) -> MinerEvalResult:
+    ref_c = [1000, 2000, 3000, 4000]
+    cand_c = [max(1, int(round(c / gain_ratio))) for c in ref_c]
+    return MinerEvalResult(
+        uid=uid,
+        hotkey=f"hk_{uid}",
+        task_id="int8_quant_dot",
+        epoch=1,
+        commit_block=block,
+        commit_hash=f"ch_{uid}_{block:04d}",
+        artifact_hash=artifact_hash,
+        wasm_hash=f"wh_{artifact_hash}",
+        parity_ok=parity,
+        ref_costs=ref_c,
+        cand_costs=cand_c,
+        ref_fuels=ref_c,
+        cand_fuels=cand_c,
+    )
+
+
+def test_commitment_binding_and_seed() -> None:
+    patch = b"pub fn solve() {}"
+    salt = b"secret_salt"
+    ch = make_commit_hash(patch, "5MinerA", salt)
+    assert verify_commit_hash(ch, patch, "5MinerA", salt)
+    assert not verify_commit_hash(ch, patch, "5MinerB", salt)
+    assert not verify_commit_hash(ch, patch + b" ", "5MinerA", salt)
+
+    s1 = derive_epoch_seed("deadbeef" * 8, "int8_quant_dot")
+    s2 = derive_epoch_seed("deadbeef" * 8, "json_ndjson_scan")
+    assert len(s1) == 32 and s1 != s2
+
+
+def test_sybil_invariance_1_vs_50_uids() -> None:
+    honest_only = [_eval(uid=1, gain_ratio=2.0, block=100, artifact_hash="h_best")]
+    _, adv_1, _, _ = score_epoch_deltas(0.0, honest_only, epoch=1, task_id="int8_quant_dot")
+    _, w_1, burn_1 = update_ledger_and_weights(
+        adv_1, {"int8_quant_dot": 1.0}, active_uids=[0, 1], current_epoch=1, s_target=0.25
+    )
+    single_reward = 1.0 - w_1[0]
+
+    sybil_coalition = [_eval(uid=1, gain_ratio=2.0, block=100, artifact_hash="h_best")]
+    for i in range(2, 51):
+        sybil_coalition.append(_eval(uid=i, gain_ratio=2.0, block=100 + i, artifact_hash=f"clone_{i}"))
+    _, adv_50, rej_50, _ = score_epoch_deltas(0.0, sybil_coalition, epoch=1, task_id="int8_quant_dot")
+    assert len(adv_50) == 1
+    assert adv_50[0].uid == 1
+    assert len(rej_50) == 49
+
+    _, w_50, burn_50 = update_ledger_and_weights(
+        adv_50, {"int8_quant_dot": 1.0}, active_uids=[0] + list(range(1, 51)), current_epoch=1, s_target=0.25
+    )
+    coalition_reward = sum(w_50[u] for u in range(1, 51))
+    assert math.isclose(single_reward, coalition_reward, abs_tol=1e-12)
+    assert math.isclose(burn_1, burn_50, abs_tol=1e-12)
+
+
+def test_sybil_micro_splits_cannot_beat_single_submission() -> None:
+    # Splitting an advance across multiple intermediate stepping stones yields identical delta sum
+    split_evals = [
+        _eval(uid=1, gain_ratio=1.20, block=10, artifact_hash="s1"),
+        _eval(uid=2, gain_ratio=1.50, block=11, artifact_hash="s2"),
+        _eval(uid=3, gain_ratio=2.00, block=12, artifact_hash="s3"),
+    ]
+    new_f_split, adv_split, _, _ = score_epoch_deltas(0.0, split_evals, epoch=1, task_id="int8_quant_dot")
+    total_split_delta = sum(a.delta for a in adv_split)
+
+    single_eval = [_eval(uid=1, gain_ratio=2.00, block=12, artifact_hash="s3")]
+    new_f_single, adv_single, _, _ = score_epoch_deltas(0.0, single_eval, epoch=1, task_id="int8_quant_dot")
+    total_single_delta = sum(a.delta for a in adv_single)
+
+    assert math.isclose(new_f_split, new_f_single, rel_tol=1e-9, abs_tol=1e-9)
+    assert math.isclose(total_split_delta, total_single_delta, rel_tol=1e-9, abs_tol=1e-9)
+
+
+def test_tie_goes_to_earliest_commit_and_stagnation_burns() -> None:
+    evals = [
+        _eval(uid=2, gain_ratio=1.80, block=55, artifact_hash="copy"),
+        _eval(uid=1, gain_ratio=1.80, block=42, artifact_hash="orig"),
+    ]
+    _, adv, _, _ = score_epoch_deltas(0.0, evals, epoch=1, task_id="int8_quant_dot")
+    assert len(adv) == 1
+    assert adv[0].uid == 1
+
+    # No valid advances -> burn valve takes 100%
+    _, w_empty, burn_empty = update_ledger_and_weights([], {"int8_quant_dot": 1.0}, [0, 1, 2], current_epoch=5)
+    assert burn_empty == 1.0
+    assert w_empty[0] == 1.0 and w_empty[1] == 0.0 and w_empty[2] == 0.0
+
+
+def test_tail_regression_and_parity_fail_trigger_cooldown() -> None:
+    bad_parity = _eval(uid=1, gain_ratio=3.0, block=10, parity=False)
+    bad_tail = MinerEvalResult(
+        uid=2,
+        hotkey="hk_2",
+        task_id="int8_quant_dot",
+        epoch=1,
+        commit_block=11,
+        commit_hash="ch2",
+        artifact_hash="ah2",
+        wasm_hash="wh2",
+        parity_ok=True,
+        ref_costs=[1000, 1000],
+        cand_costs=[200, 1500],  # -0.405 regression on input 2
+        ref_fuels=[1000, 1000],
+        cand_fuels=[200, 1500],
+    )
+    _, adv, rej, cds = score_epoch_deltas(0.0, [bad_parity, bad_tail], epoch=1, task_id="int8_quant_dot")
+    assert adv == []
+    assert len(rej) == 2
+    assert cds[1] == 2 and cds[2] == 2
+
+
+def test_sn83_counterfactual_contrast() -> None:
+    # In SN83 naive scoring, 1 honest miner + 19 slightly tweaked Sybils -> Sybils steal majority of emissions
+    evals = [_eval(uid=1, gain_ratio=2.0, block=10, artifact_hash="honest")]
+    for u in range(2, 21):
+        evals.append(_eval(uid=u, gain_ratio=1.99, block=20 + u, artifact_hash=f"tweak_{u}"))
+    for e in evals:
+        _, mg, _, _ = compute_log_gain(e.ref_costs, e.cand_costs)
+        e.mean_log_gain = mg
+
+    sn83_w = simulate_sn83_naive_weights(evals, active_uids=list(range(0, 21)), gamma=32)
+    sybil_share_sn83 = sum(sn83_w[u] for u in range(2, 21))
+    assert sybil_share_sn83 > 0.85
+
+    _, adv, _, _ = score_epoch_deltas(0.0, evals, epoch=1, task_id="int8_quant_dot")
+    _, ct_w, _ = update_ledger_and_weights(adv, {"int8_quant_dot": 1.0}, list(range(0, 21)), current_epoch=1, s_target=0.2)
+    assert sum(ct_w[u] for u in range(2, 21)) == 0.0
+    assert ct_w[1] > 0.99
+
+
+def test_champion_tail_gate_rejects_regression_against_incumbent() -> None:
+    # Beats naive ref on every sample (ref=1000 vs cand=300/600),
+    # yet regresses heavily against the 5x champion (champ=200 vs cand=600 -> ln(200/600)=-1.098 < -0.02)
+    cand = MinerEvalResult(
+        uid=9,
+        hotkey="hk_9",
+        task_id="int8_quant_dot",
+        epoch=2,
+        commit_block=200,
+        commit_hash="ch_champ_reg",
+        artifact_hash="ah_champ_reg",
+        wasm_hash="wh_champ_reg",
+        parity_ok=True,
+        ref_costs=[1000, 1000, 1000, 1000],
+        cand_costs=[150, 150, 600, 600],
+        ref_fuels=[1000, 1000, 1000, 1000],
+        cand_fuels=[150, 150, 600, 600],
+        champion_costs=[200, 200, 200, 200],
+    )
+    new_f, adv, rej, cds = score_epoch_deltas(1.6094, [cand], epoch=2, task_id="int8_quant_dot", delta_floor=0.02)
+    assert adv == []
+    assert len(rej) == 1
+    assert rej[0]["reason"].startswith("champion_tail_regression")
+    assert cds[9] == 2
+
+
+def test_hotkey_bound_ledger_isolates_uid_reassignment() -> None:
+    honest = [_eval(uid=1, gain_ratio=2.0, block=10)]
+    _, adv, _, _ = score_epoch_deltas(0.0, honest, epoch=1, task_id="int8_quant_dot")
+
+    # Later epoch: UID 1 was deregistered and taken by hk_attacker; hk_1 is gone
+    _, w_reassigned, burn = update_ledger_and_weights(
+        adv,
+        {"int8_quant_dot": 1.0},
+        active_uids=[0, 1, 2],
+        current_epoch=2,
+        s_target=0.5,
+        active_hotkeys={1: "hk_attacker", 2: "hk_other"},
+    )
+    assert w_reassigned[1] == 0.0
+    assert burn == 1.0

@@ -1,0 +1,321 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CycleTithe — Verifiable Compute Verification Console</title>
+  <style>
+    :root {
+      --bg: #0b0e12;
+      --panel: #12171e;
+      --panel-2: #161d26;
+      --border: #252e3a;
+      --text: #e5ecf4;
+      --muted: #8b98a9;
+      --accent: #38bdf8;
+      --good: #22c55e;
+      --warn: #f59e0b;
+      --bad: #ef4444;
+      --mono: "JetBrains Mono", "Fira Code", ui-monospace, SFMono-Regular, Menlo, monospace;
+      --sans: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--sans);
+      font-size: 14px;
+      line-height: 1.5;
+    }
+    .wrap { max-width: 1220px; margin: 0 auto; padding: 20px; }
+    .banner {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 12px;
+      padding: 12px 16px;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      margin-bottom: 18px;
+    }
+    .brand { display: flex; align-items: baseline; gap: 12px; }
+    .brand h1 { margin: 0; font-size: 18px; font-weight: 600; letter-spacing: -0.02em; }
+    .brand span { color: var(--muted); font-family: var(--mono); font-size: 12px; }
+    .badge {
+      font-family: var(--mono);
+      font-size: 11px;
+      font-weight: 600;
+      padding: 4px 10px;
+      border-radius: 4px;
+      border: 1px solid var(--warn);
+      color: var(--warn);
+      background: rgba(245, 158, 11, 0.08);
+    }
+    .grid { display: grid; grid-template-columns: repeat(12, 1fr); gap: 16px; }
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 16px;
+    }
+    .col-4 { grid-column: span 4; }
+    .col-6 { grid-column: span 6; }
+    .col-8 { grid-column: span 8; }
+    .col-12 { grid-column: span 12; }
+    @media (max-width: 900px) { .col-4, .col-6, .col-8 { grid-column: span 12; } }
+    h2 {
+      margin: 0 0 12px 0;
+      font-size: 13px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--muted);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .tag {
+      font-family: var(--mono);
+      font-size: 11px;
+      color: var(--accent);
+      background: rgba(56, 189, 248, 0.09);
+      border: 1px solid rgba(56, 189, 248, 0.25);
+      padding: 2px 7px;
+      border-radius: 3px;
+      text-transform: none;
+      letter-spacing: 0;
+    }
+    .kpi-row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-bottom: 14px; }
+    @media (max-width: 720px) { .kpi-row { grid-template-columns: repeat(2, 1fr); } }
+    .kpi {
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      border-radius: 5px;
+      padding: 10px 12px;
+    }
+    .kpi .lbl { font-size: 11px; color: var(--muted); }
+    .kpi .val { font-family: var(--mono); font-size: 18px; font-weight: 600; margin-top: 2px; }
+    .good { color: var(--good); }
+    .bad { color: var(--bad); }
+    .warn { color: var(--warn); }
+    table { width: 100%; border-collapse: collapse; font-family: var(--mono); font-size: 12px; }
+    th, td { padding: 7px 8px; border-bottom: 1px solid var(--border); text-align: left; }
+    th { color: var(--muted); font-weight: 500; font-size: 11px; }
+    tr:hover td { background: rgba(255, 255, 255, 0.02); }
+    .controls { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; margin-bottom: 14px; }
+    .field { display: flex; flex-direction: column; gap: 4px; }
+    .field label { font-size: 11px; color: var(--muted); font-family: var(--mono); }
+    .field input {
+      background: var(--panel-2);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      padding: 6px 8px;
+      font-family: var(--mono);
+      width: 110px;
+    }
+    button {
+      background: var(--panel-2);
+      color: var(--text);
+      border: 1px solid var(--accent);
+      border-radius: 4px;
+      padding: 7px 12px;
+      font-family: var(--mono);
+      font-size: 12px;
+      cursor: pointer;
+    }
+    button:hover { background: rgba(56, 189, 248, 0.14); }
+    .bar-wrap { display: flex; align-items: center; gap: 8px; margin: 6px 0; }
+    .bar-lbl { width: 150px; font-family: var(--mono); font-size: 12px; color: var(--muted); }
+    .bar-track { flex: 1; height: 14px; background: var(--panel-2); border: 1px solid var(--border); border-radius: 3px; overflow: hidden; }
+    .bar-fill { height: 100%; transition: width 0.2s ease; }
+    .bar-num { width: 64px; text-align: right; font-family: var(--mono); font-size: 12px; }
+    pre {
+      margin: 0;
+      padding: 10px;
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      font-family: var(--mono);
+      font-size: 11px;
+      overflow-x: auto;
+      color: #cbd5e1;
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="banner">
+      <div class="brand">
+        <h1>CycleTithe</h1>
+        <span>Verifiable WASM Optimization Ledger</span>
+      </div>
+      <div class="badge" id="sim-notice">SIMULATION — NO CHAIN TRANSACTION</div>
+    </div>
+
+    <div class="kpi-row" id="kpis">
+      <div class="kpi"><div class="lbl">Sybil Farm Max Weight (CycleTithe)</div><div class="val good" id="kpi-sybil-ct">--</div></div>
+      <div class="kpi"><div class="lbl">Sybil Capture (SN83 Baseline)</div><div class="val bad" id="kpi-sybil-sn83">--</div></div>
+      <div class="kpi"><div class="lbl">Wasmtime Fuel vs Zen 5 r</div><div class="val" id="kpi-corr">--</div></div>
+      <div class="kpi"><div class="lbl">Epoch-100 Stagnation Burn</div><div class="val warn" id="kpi-burn100">--</div></div>
+    </div>
+
+    <div class="grid">
+      <div class="card col-6">
+        <h2>Counterfactual Simulator <span class="tag">live python /api/simulate</span></h2>
+        <div class="controls">
+          <div class="field"><label>sybil_clones</label><input id="in-clones" type="number" min="1" max="100" value="20" /></div>
+          <div class="field"><label>stagnant_epochs</label><input id="in-stag" type="number" min="0" max="30" value="8" /></div>
+          <div class="field"><label>decay</label><input id="in-decay" type="number" step="0.01" min="0.5" max="0.99" value="0.97" /></div>
+          <div class="field"><label>s_target</label><input id="in-starget" type="number" step="0.1" min="0.2" max="10" value="2.0" /></div>
+          <button onclick="runSim()">Run Counterfactual</button>
+        </div>
+        <div id="sim-bars"></div>
+        <div style="margin-top:12px;">
+          <table id="sim-burn-tbl"><thead><tr><th>Stagnant Step</th><th>Epoch</th><th>Honest w</th><th>Sybil w</th><th>w_burn (UID 0)</th></tr></thead><tbody></tbody></table>
+        </div>
+      </div>
+
+      <div class="card col-6">
+        <h2>Fuel vs Zen 5 Native Correlation <span class="tag">reproducible locally</span></h2>
+        <table id="corr-tbl">
+          <thead><tr><th>Task</th><th>Variant</th><th>Fuel x</th><th>Native x</th><th>Mean Δ</th><th>Min Δ</th></tr></thead>
+          <tbody></tbody>
+        </table>
+        <div style="margin-top:12px;" id="adv-summary"></div>
+      </div>
+
+      <div class="card col-12">
+        <h2>10-Epoch Proof-of-Optimization Receipt Explorer <span class="tag">client-side verified</span></h2>
+        <table id="receipt-tbl">
+          <thead>
+            <tr>
+              <th>Epoch</th><th>Frontier Advances</th><th>Honest w</th><th>Sybil w</th>
+              <th>SN83 Sybil w</th><th>w_burn</th><th>Audit Digest</th><th>Receipt Sum Check</th>
+            </tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    async function loadAll() {
+      const [recRes, corRes] = await Promise.all([fetch('/api/receipts'), fetch('/api/correlation')]);
+      if (recRes.ok) {
+        const receipts = await recRes.json();
+        renderReceipts(receipts);
+      }
+      if (corRes.ok) {
+        const corr = await corRes.json();
+        renderCorrelation(corr);
+      }
+      await runSim();
+    }
+
+    function renderReceipts(data) {
+      document.getElementById('sim-notice').textContent = data.notice || 'SIMULATION — NO CHAIN TRANSACTION';
+      const inv = data.invariants || {};
+      document.getElementById('kpi-sybil-ct').textContent = (inv.sybil_clone_farm_max_weight ?? 0).toFixed(4);
+      document.getElementById('kpi-sybil-sn83').textContent = ((inv.sn83_sybil_capture_epoch1 ?? 0) * 100).toFixed(1) + '%';
+      document.getElementById('kpi-burn100').textContent = ((inv.epoch100_stagnation_burn ?? 0) * 100).toFixed(1) + '%';
+
+      const tbody = document.querySelector('#receipt-tbl tbody');
+      tbody.innerHTML = '';
+      for (const ep of data.epochs || []) {
+        const advText = ep.advances.length
+          ? ep.advances.map(a => `UID ${a.uid} (${a.task_id}: +${a.delta.toFixed(3)})`).join('; ')
+          : 'none (stagnation decay)';
+        const wSum = Object.values(ep.weights || {}).reduce((acc, x) => acc + x, 0);
+        const sumOk = Math.abs(wSum - 1.0) < 1e-4;
+        const tr = document.createElement('tr');
+        tr.innerHTML = `
+          <td>${ep.epoch}</td>
+          <td>${advText}</td>
+          <td class="good">${ep.honest_total_weight.toFixed(4)}</td>
+          <td class="good">${ep.cycletithe_sybil_and_copier_share.toFixed(4)}</td>
+          <td class="bad">${(ep.sn83_sybil_and_copier_share * 100).toFixed(1)}%</td>
+          <td class="warn">${ep.w_burn.toFixed(4)}</td>
+          <td>${ep.audit_digest.slice(0, 14)}...</td>
+          <td class="${sumOk ? 'good' : 'bad'}">${wSum.toFixed(6)} (${sumOk ? 'OK' : 'ERR'})</td>
+        `;
+        tbody.appendChild(tr);
+      }
+    }
+
+    function renderCorrelation(data) {
+      document.getElementById('kpi-corr').textContent = `r=${Number(data.pearson_log_speedup).toFixed(3)} / ρ=${Number(data.spearman_rank_corr).toFixed(3)}`;
+      const tbody = document.querySelector('#corr-tbl tbody');
+      tbody.innerHTML = '';
+      for (const b of data.benchmarks || []) {
+        const tr = document.createElement('tr');
+        tr.innerHTML = `
+          <td>${b.task_id}</td>
+          <td>${b.variant}</td>
+          <td>${b.fuel_speedup.toFixed(2)}x</td>
+          <td>${b.native_speedup.toFixed(2)}x</td>
+          <td class="good">${b.mean_log_gain.toFixed(4)}</td>
+          <td>${b.min_log_gain.toFixed(4)}</td>
+        `;
+        tbody.appendChild(tr);
+      }
+      const advs = data.adversarial_gate_checks || [];
+      const rejected = advs.filter(a => String(a.outcome).startsWith('rejected:')).length;
+      document.getElementById('adv-summary').innerHTML =
+        `<pre>Adversarial Gate Verification: ${rejected}/${advs.length} rejected\n` +
+        advs.map(a => `  ${a.task_id} | ${a.adversary} -> ${a.outcome}`).join('\n') + '</pre>';
+    }
+
+    async function runSim() {
+      const payload = {
+        sybil_clones: Number(document.getElementById('in-clones').value),
+        stagnant_epochs: Number(document.getElementById('in-stag').value),
+        decay: Number(document.getElementById('in-decay').value),
+        s_target: Number(document.getElementById('in-starget').value),
+      };
+      const res = await fetch('/api/simulate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      const d = await res.json();
+      document.getElementById('sim-bars').innerHTML = `
+        <div class="bar-wrap">
+          <div class="bar-lbl">CycleTithe Sybil (${payload.sybil_clones}x)</div>
+          <div class="bar-track"><div class="bar-fill" style="width:${(d.sybil_total_cycletithe*100).toFixed(1)}%;background:var(--good);"></div></div>
+          <div class="bar-num good">${(d.sybil_total_cycletithe*100).toFixed(2)}%</div>
+        </div>
+        <div class="bar-wrap">
+          <div class="bar-lbl">SN83 Sybil (${payload.sybil_clones}x)</div>
+          <div class="bar-track"><div class="bar-fill" style="width:${(d.sybil_total_sn83*100).toFixed(1)}%;background:var(--bad);"></div></div>
+          <div class="bar-num bad">${(d.sybil_total_sn83*100).toFixed(1)}%</div>
+        </div>
+        <div class="bar-wrap">
+          <div class="bar-lbl">CycleTithe Honest</div>
+          <div class="bar-track"><div class="bar-fill" style="width:${(d.honest_weight_cycletithe*100).toFixed(1)}%;background:var(--accent);"></div></div>
+          <div class="bar-num">${(d.honest_weight_cycletithe*100).toFixed(1)}%</div>
+        </div>
+      `;
+      const tbody = document.querySelector('#sim-burn-tbl tbody');
+      tbody.innerHTML = '';
+      for (const row of d.burn_curve || []) {
+        const tr = document.createElement('tr');
+        tr.innerHTML = `
+          <td>+${row.stagnant_step}</td>
+          <td>${row.epoch}</td>
+          <td>${row.honest_weight.toFixed(4)}</td>
+          <td class="good">${row.sybil_weight.toFixed(4)}</td>
+          <td class="warn">${row.w_burn.toFixed(4)}</td>
+        `;
+        tbody.appendChild(tr);
+      }
+    }
+
+    loadAll();
+  </script>
+</body>
+</html>

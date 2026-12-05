@@ -1,0 +1,185 @@
+{
+  "cpu_info": "upcloud AMD EPYC Zen 5 (x86_64 native -C target-cpu=native) vs Wasmtime 51.0.0 wasm32-wasip1 fuel",
+  "determinism_verified": true,
+  "pearson_log_speedup": 0.9132,
+  "spearman_rank_corr": 0.7381,
+  "pearson_paid_cost_gain": 0.9015,
+  "spearman_paid_cost_gain": 0.619,
+  "per_task_native_selection_accuracy": "4/4",
+  "benchmarks": [
+    {
+      "task_id": "int8_quant_dot",
+      "variant": "honest_v1",
+      "ref_fuel": 2352330,
+      "cand_fuel": 1266517,
+      "fuel_speedup": 1.8573,
+      "mean_log_gain": 0.50538,
+      "min_log_gain": 0.38658,
+      "ref_native_ns": 16455.0,
+      "cand_native_ns": 5951.0,
+      "native_speedup": 2.7651,
+      "peak_pages": 18,
+      "grow_calls": 12
+    },
+    {
+      "task_id": "int8_quant_dot",
+      "variant": "honest_v2",
+      "ref_fuel": 2352330,
+      "cand_fuel": 1085809,
+      "fuel_speedup": 2.1664,
+      "mean_log_gain": 0.62455,
+      "min_log_gain": 0.47817,
+      "ref_native_ns": 16455.0,
+      "cand_native_ns": 4027.0,
+      "native_speedup": 4.0862,
+      "peak_pages": 18,
+      "grow_calls": 12
+    },
+    {
+      "task_id": "json_ndjson_scan",
+      "variant": "honest_v1",
+      "ref_fuel": 14867048,
+      "cand_fuel": 2283505,
+      "fuel_speedup": 6.5106,
+      "mean_log_gain": 1.77484,
+      "min_log_gain": 1.64398,
+      "ref_native_ns": 391300.0,
+      "cand_native_ns": 38583.0,
+      "native_speedup": 10.1418,
+      "peak_pages": 18,
+      "grow_calls": 12
+    },
+    {
+      "task_id": "json_ndjson_scan",
+      "variant": "honest_v2",
+      "ref_fuel": 14867048,
+      "cand_fuel": 873364,
+      "fuel_speedup": 17.0227,
+      "mean_log_gain": 2.57586,
+      "min_log_gain": 2.47545,
+      "ref_native_ns": 391300.0,
+      "cand_native_ns": 16563.0,
+      "native_speedup": 23.6249,
+      "peak_pages": 18,
+      "grow_calls": 12
+    },
+    {
+      "task_id": "merkle_blake3_batch",
+      "variant": "honest_v1",
+      "ref_fuel": 13401031,
+      "cand_fuel": 7517376,
+      "fuel_speedup": 1.7827,
+      "mean_log_gain": 0.55745,
+      "min_log_gain": 0.53414,
+      "ref_native_ns": 497815.0,
+      "cand_native_ns": 334482.0,
+      "native_speedup": 1.4883,
+      "peak_pages": 18,
+      "grow_calls": 12
+    },
+    {
+      "task_id": "merkle_blake3_batch",
+      "variant": "honest_v2",
+      "ref_fuel": 13401031,
+      "cand_fuel": 5612158,
+      "fuel_speedup": 2.3879,
+      "mean_log_gain": 0.83423,
+      "min_log_gain": 0.79312,
+      "ref_native_ns": 497815.0,
+      "cand_native_ns": 259327.0,
+      "native_speedup": 1.9196,
+      "peak_pages": 18,
+      "grow_calls": 12
+    },
+    {
+      "task_id": "rle_delta_codec",
+      "variant": "honest_v1",
+      "ref_fuel": 6601600,
+      "cand_fuel": 3281813,
+      "fuel_speedup": 2.0116,
+      "mean_log_gain": 0.66792,
+      "min_log_gain": 0.62582,
+      "ref_native_ns": 84586.0,
+      "cand_native_ns": 33766.0,
+      "native_speedup": 2.5051,
+      "peak_pages": 18,
+      "grow_calls": 12
+    },
+    {
+      "task_id": "rle_delta_codec",
+      "variant": "honest_v2",
+      "ref_fuel": 6601600,
+      "cand_fuel": 2816946,
+      "fuel_speedup": 2.3435,
+      "mean_log_gain": 0.8081,
+      "min_log_gain": 0.71689,
+      "ref_native_ns": 84586.0,
+      "cand_native_ns": 14647.0,
+      "native_speedup": 5.775,
+      "peak_pages": 18,
+      "grow_calls": 12
+    }
+  ],
+  "adversarial_gate_checks": [
+    {
+      "task_id": "int8_quant_dot",
+      "adversary": "adversary_wrong",
+      "outcome": "rejected:parity_mismatch:ref=8a7efb7982fa!=cand=a4d957b59fc1"
+    },
+    {
+      "task_id": "int8_quant_dot",
+      "adversary": "adversary_overfit",
+      "outcome": "rejected:tail_regression:-0.4040<-0.02"
+    },
+    {
+      "task_id": "int8_quant_dot",
+      "adversary": "adversary_memory_bomb",
+      "outcome": "rejected:wasm_trap:error while executing at wasm backtrace:\n    0:   0x3d30 - int8_quant_dot.wasm!abort\n    1:   0x22ba - int8_quant_dot.wa"
+    },
+    {
+      "task_id": "json_ndjson_scan",
+      "adversary": "adversary_wrong",
+      "outcome": "rejected:parity_mismatch:ref=f17d8d7d96b8!=cand=78ea18655032"
+    },
+    {
+      "task_id": "json_ndjson_scan",
+      "adversary": "adversary_overfit",
+      "outcome": "rejected:tail_regression:-0.4878<-0.02"
+    },
+    {
+      "task_id": "json_ndjson_scan",
+      "adversary": "adversary_memory_bomb",
+      "outcome": "rejected:wasm_trap:error while executing at wasm backtrace:\n    0:   0x3d30 - json_ndjson_scan.wasm!abort\n    1:   0x22ba - json_ndjson_sca"
+    },
+    {
+      "task_id": "merkle_blake3_batch",
+      "adversary": "adversary_wrong",
+      "outcome": "rejected:parity_mismatch:ref=2e294a99f512!=cand=f39590e10b6f"
+    },
+    {
+      "task_id": "merkle_blake3_batch",
+      "adversary": "adversary_overfit",
+      "outcome": "rejected:tail_regression:-0.6684<-0.02"
+    },
+    {
+      "task_id": "merkle_blake3_batch",
+      "adversary": "adversary_memory_bomb",
+      "outcome": "rejected:wasm_trap:error while executing at wasm backtrace:\n    0:   0x3d30 - merkle_blake3_batch.wasm!abort\n    1:   0x22ba - merkle_blake"
+    },
+    {
+      "task_id": "rle_delta_codec",
+      "adversary": "adversary_wrong",
+      "outcome": "rejected:parity_mismatch:ref=55112dcdea61!=cand=17b0761f87b0"
+    },
+    {
+      "task_id": "rle_delta_codec",
+      "adversary": "adversary_overfit",
+      "outcome": "rejected:tail_regression:-0.3561<-0.02"
+    },
+    {
+      "task_id": "rle_delta_codec",
+      "adversary": "adversary_memory_bomb",
+      "outcome": "rejected:wasm_trap:error while executing at wasm backtrace:\n    0:   0x3d30 - rle_delta_codec.wasm!abort\n    1:   0x22ba - rle_delta_codec."
+    }
+  ]
+}
