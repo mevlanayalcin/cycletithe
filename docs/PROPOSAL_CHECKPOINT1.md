@@ -2,7 +2,9 @@
 
 - **Hackathon:** 2026 Bittensor Global Hackathon (HackQuest) — Track 1 (*Build a Subnet*)
 - **Builder:** Mevlana Yalcin (`@mevlanayalcin`), Solo Independent Developer
-- **Repository:** `https://github.com/mevlanayalcin/cycletithe` (MIT)
+- **Repository:** `https://github.com/mevlanayalcin/cycletithe` (MIT)  
+- **Verified CI:** `https://github.com/mevlanayalcin/cycletithe/actions/runs/47551700991` (`completed / success`, 17/17 tests + deterministic WASM replay)  
+- **Testnet Owner Coldkey SS58 (`cycletithe_owner`, unfunded awaiting faucet):** `5DCUfYZRNmVkZtdSu8xoKGaUrnEvY2aavp2yacdBpKRJbaJi` (telemetry in `docs/TESTNET_STATUS.md`)
 - **Status Summary:** Core engine, Rust/WASM meter, 4 task suites, Fuel & Paid-Cost vs Native benchmark (`paid_cost_pearson=0.9015`, `per_task_sel=4/4`), 10-epoch adversarial simulation, offline Bittensor `11.3.8` validator/miner HTTP loop, and verification console are `reproducible locally`. Testnet Subtensor reachability is `live`; live NetUID registration and external kernel bounties remain `planned` for Checkpoint #2 (Dec 13–22) and post-hackathon rollout.
 
 ---

@@ -1,0 +1,21 @@
+# CycleTithe — Live Testnet & Verification Status
+
+- **Network:** Bittensor Finney Testnet (`wss://test.finney.opentensor.ai:443`)
+- **Latest Observed Testnet Telemetry (`live_subtensor`):**
+  - Block: `8595975` (`tempo = 99`, `epoch_index = 86083`)
+  - Subnet Registration Lock Cost: `τ1.000000000`
+  - Commit-Reveal Enabled (NetUID 1 sample read): `true`
+  - Live Drand Quicknet Beacon (`api.drand.sh`): Round `34563547`
+- **Dedicated Testnet Wallets (Public SS58 Only — stored outside repository at `~/.bittensor/wallets/`):**
+  - `cycletithe_owner` (`owner_hk`):
+    - Coldkey SS58: `5DCUfYZRNmVkZtdSu8xoKGaUrnEvY2aavp2yacdBpKRJbaJi` (`balance: τ0.000000000`)
+    - Hotkey SS58: `5ECa2JRiN7DztkwxjTpzEVcmy9qBAZdK6fUG3UX1Tt6HH84D`
+  - `cycletithe_val1` (`val1_hk`):
+    - Coldkey SS58: `5GvDsNHrTuGDHKQDSHbArAYncWXvEQWoC4tDuUjbp7LuYXVB` (`balance: τ0.000000000`)
+    - Hotkey SS58: `5EeEUjZdkc7H3nMU7iKQSNVp1JtrKBEcT9cKfcWcnR3fzsMR`
+  - `cycletithe_miner1` (`miner1_hk`):
+    - Coldkey SS58: `5Dw53pAphCU5EPFcV2uFyXtBmag21Qd42GLbWf4sSGH71hFb` (`balance: τ0.000000000`)
+    - Hotkey SS58: `5DUd5iusjRrEPJr18FQnfBEXTGSASieHLyajN7RiQfY7tDHC`
+- **Next On-Chain Step (Checkpoint #2, Dec 13–22, 2026):**
+  - Fund `5DCUfYZRNmVkZtdSu8xoKGaUrnEvY2aavp2yacdBpKRJbaJi` with `>= 1.5 Test TAO` via the Bittensor Testnet Discord `#testnet-faucet` (since Discord was signed out on `upcloud`).
+  - Register dedicated Testnet NetUID via `bt.Subtensor("test").execute_tool("register_subnet", ...)`, verify `UID 0` owner-burn key binding, register `val1`/`miner1`, and publish live `commit_weights` receipts.

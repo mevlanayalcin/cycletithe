@@ -77,3 +77,5 @@ PYTHONPATH=. .venv/bin/uvicorn web.app:app --host 127.0.0.1 --port 8080
 ```
 
 See [docs/MECHANISM_SPEC.md](docs/MECHANISM_SPEC.md) for formal math and [docs/PROPOSAL_CHECKPOINT1.md](docs/PROPOSAL_CHECKPOINT1.md) for the Track 1 proposal.
+
+Live Testnet telemetry and dedicated public SS58 addresses are logged in [docs/TESTNET_STATUS.md](docs/TESTNET_STATUS.md).
