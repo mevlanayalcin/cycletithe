@@ -2,8 +2,8 @@
   "network": "finney_testnet",
   "endpoint": "wss://test.finney.opentensor.ai:443",
   "netuid": 673,
-  "generated_at_utc": "2026-12-07T08:31:25Z",
-  "block": 8607499,
+  "generated_at_utc": "2026-12-07T10:06:50Z",
+  "block": 8607976,
   "subnet_info": "SubnetInfo(netuid=673, tempo=360, burn=\u03c40.000817061, neuron_count=5, state=<SubnetLifecycleState.STARTED: 'started'>, pool_emission_enabled=True)",
   "metagraph": [
     {
@@ -67,8 +67,8 @@
       "axon_endpoint": "http://94.237.97.125:8094"
     }
   ],
-  "onchain_weights_current": "{0: {0: 0.10000411991705234, 1: 0.8999958800829476}}",
-  "timelocked_weight_commits_count": 2,
+  "onchain_weights_current": "{0: {0: 1.0}, 2: {0: 0.39953533936112473, 1: 0.43378254941156225, 3: 0.16668211122731305}}",
+  "timelocked_weight_commits_count": 1,
   "epoch": 1,
   "commit_deadline_block": 8607466,
   "drand_beacon": {
@@ -403,9 +403,9 @@
     "submit_result": {
       "success": true,
       "mode": "timelocked_set_weights",
-      "extrinsic_id": "8607468-0005",
-      "block_hash": "0x4a7000f6e2f73863e91203555b157c8765e60b372d8a6e65c465b403288c039b",
-      "reveal_round": 34610813,
+      "extrinsic_id": "8607974-0006",
+      "block_hash": "0x152bdf65d77c238144fd446cdf6479704818c12d09ea618af6b7964aadf4aa3b",
+      "reveal_round": 34612253,
       "error": null
     }
   },
@@ -551,6 +551,11 @@
       "extrinsic_id": "8607497-0008",
       "block_hash": "0xaaa1e73594c357fd341da385ff08a1483b670ce33ba9fcc0a11969ca8ce7ab69",
       "reveal_round": 34610814,
+      "revealed_onchain_weights": {
+        "0": 0.39953533936112473,
+        "1": 0.43378254941156225,
+        "3": 0.16668211122731305
+      },
       "error": null
     }
   },

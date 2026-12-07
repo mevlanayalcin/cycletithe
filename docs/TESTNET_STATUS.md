@@ -12,7 +12,7 @@
 - `add_stake` (`cycletithe_owner` UID 0, `0.20 τ`): Extrinsic `8596609-0006` (`0x131aab218bb65b5954bdd99b64ea51ddad0f6aadc83a1a5f213af104200f2ba2`)
 - Initial `set_weights` (`UID 0` -> `[0: 0.10, 1: 0.90]`, Drand `reveal_round = 34567612`): Extrinsic `8596688-0006` (`0x41b848f6772023c63b0fe9bb0d8e356dd660b451b0f90a7ea57d3551df8f6782`) — verified auto-revealed on-chain as `{0: {0: 0.100004, 1: 0.899996}}`
 
-## 2. Live 5-UID Protocol & Bit-Exact Dual-Validator Consensus (Block `8607499`)
+## 2. Live 5-UID Protocol & Bit-Exact Dual-Validator Consensus (Blocks `8607422..8607976`)
 Executed end-to-end with the production `cycletithe.subnet.{miner,chain,validator}` stack (`scripts/run_live_testnet_round.py`):
 
 - **Live `serve_axon` Endpoints (parsed directly from `Neuron.raw["axon_info"]`):**
@@ -30,8 +30,8 @@ Executed end-to-end with the production `cycletithe.subnet.{miner,chain,validato
   - **8 live Wasmtime frontier advances** across all 4 tasks (`UID 1` Stage 1 + `UID 3` incremental telescoping delta)
   - **4 live dual-tail-gate rejections** on adversary `UID 4` (`tail_regression` -> weight **`0.000000`**)
   - **Exact Consensus Weight Vector:** `UID 0 (burn) = 0.399537`, `UID 1 (honest_v1) = 0.433781`, `UID 2 (val1) = 0.000000`, `UID 3 (honest_v2) = 0.166682`, `UID 4 (overfitter) = 0.000000`
-  - **Live Drand-Timelocked `set_weights` by Independent Validator `UID 2` (`cycletithe_val1`):** Extrinsic `8607497-0008` (`block_hash`: `0xaaa1e73594c357fd341da385ff08a1483b670ce33ba9fcc0a11969ca8ce7ab69`, `reveal_round = 34610814`)
-  - **Live `set_weights` by Owner Validator `UID 0` (`cycletithe_owner`):** Extrinsic `8607468-0005` (`block_hash`: `0x4a7000f6e2f73863e91203555b157c8765e60b372d8a6e65c465b403288c039b`, `reveal_round = 34610813`)
+  - **Live Drand-Timelocked `set_weights` by Independent Validator `UID 2` (`cycletithe_val1`):** Extrinsic `8607497-0008` (`block_hash`: `0xaaa1e73594c357fd341da385ff08a1483b670ce33ba9fcc0a11969ca8ce7ab69`, `reveal_round = 34610814`) — **verified auto-revealed on-chain** at block `8607963` as `{0: 0.399535, 1: 0.433783, 3: 0.166682}` (`UID 4` adversary = `0.000000`)
+  - **Live Matching Drand-Timelocked `set_weights` by Owner Validator `UID 0` (`cycletithe_owner`):** Extrinsic `8607974-0006` (`block_hash`: `0x152bdf65d77c238144fd446cdf6479704818c12d09ea618af6b7964aadf4aa3b`, `reveal_round = 34612253`) — bit-exact consensus vector matching `UID 2` (supersedes pre-fix burn commit `8607468-0005`)
 
 ## 3. Dedicated Testnet Wallets (Public SS58 Only — stored outside repository at `~/.bittensor/wallets/`)
 | UID | Role / Strategy | Coldkey SS58 | Hotkey SS58 | Stake (`α₆₇₃`) | Permit |
