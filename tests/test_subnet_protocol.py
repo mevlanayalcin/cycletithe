@@ -160,3 +160,119 @@ def test_validator_restart_hydration_and_nonreveal_cooldown(tmp_path: Path) -> N
     reasons = {(r["uid"], r["reason"]) for r in res2["rejections"]}
     assert (2, "cooldown_active") in reasons
     assert (1, "duplicate_commit_hash") in reasons
+
+
+def test_compact_commitment_wire_cap_and_dual_validator_consensus_idempotency(tmp_path: Path) -> None:
+    import sqlite3
+    from cycletithe.subnet.chain import (
+        MAX_RAW_COMMITMENT_BYTES,
+        decode_compact_commitment,
+        drand_round_for_timestamp,
+        encode_compact_commitment,
+    )
+
+    sample = CommitPayload(
+        hotkey="5DUd5iusjRrEPJr18FQnfBEXTGSASieHLyajN7RiQfY7tDHC",
+        uid=1,
+        task_id="merkle_blake3_batch",
+        commit_hash="ab" * 32,
+        commit_block=8596630,
+        epoch=42,
+        endpoint_url="http://94.237.97.125:8091",
+    )
+    wire = encode_compact_commitment(sample)
+    assert len(wire.encode("utf-8")) <= MAX_RAW_COMMITMENT_BYTES
+    decoded = decode_compact_commitment(
+        wire,
+        chain_hotkey=sample.hotkey,
+        chain_uid=sample.uid,
+        chain_block=sample.commit_block,
+        endpoint_url="http://94.237.97.125:8091",
+    )
+    assert decoded is not None
+    assert decoded.task_id == "merkle_blake3_batch"
+    assert decoded.epoch == 42
+    assert decoded.commit_hash == "ab" * 32
+    assert decoded.endpoint_url == "http://94.237.97.125:8091"
+
+    # Deterministic Drand round mapping
+    assert drand_round_for_timestamp(1692803367 + 300) == 101
+
+    # Dual independent validators evaluating same epoch + pinned Drand beacon produce
+    # identical cost matrices, advances, and normalized weights; re-running epoch 1 is idempotent.
+    cache_dir = tmp_path / "wasm_cache"
+    chain = CycleTitheChainClient(network="test", netuid=673, offline=True)
+    m1 = CycleTitheMiner(uid=1, hotkey="hk-honest-1", chain=chain, strategy="honest_v1", cache_dir=cache_dir)
+    m2 = CycleTitheMiner(uid=3, hotkey="hk-honest-2", chain=chain, strategy="honest_v2", cache_dir=cache_dir)
+    c1, r1 = m1.prepare_and_commit("rle_delta_codec", epoch=1, salt="s1", commit_block=100)
+    c2, r2 = m2.prepare_and_commit("rle_delta_codec", epoch=1, salt="s2", commit_block=101)
+    reveals = {c1.commit_hash: r1, c2.commit_hash: r2}
+    beacon = fetch_drand_beacon(offline=True, epoch_hint=1, target_round=34_567_890)
+
+    v_a = CycleTitheValidator(chain=chain, db_path=tmp_path / "va.db", cache_dir=cache_dir)
+    v_b = CycleTitheValidator(chain=chain, db_path=tmp_path / "vb.db", cache_dir=cache_dir)
+    v_a.validator_hotkey = "hk-val-A"
+    v_b.validator_hotkey = "hk-val-B"
+
+    res_a = v_a.run_epoch(
+        epoch=1, drand_beacon=beacon, reveals=reveals, active_uids=[0, 1, 2, 3],
+        active_hotkeys={0: "hk-val-A", 1: "hk-honest-1", 2: "hk-val-B", 3: "hk-honest-2"},
+        dry_run=True,
+    )
+    res_b = v_b.run_epoch(
+        epoch=1, drand_beacon=beacon, reveals=reveals, active_uids=[0, 1, 2, 3],
+        active_hotkeys={0: "hk-val-A", 1: "hk-honest-1", 2: "hk-val-B", 3: "hk-honest-2"},
+        dry_run=True,
+    )
+    assert res_a["cost_matrix"] == res_b["cost_matrix"]
+    assert res_a["weights"] == res_b["weights"]
+    assert res_a["w_burn"] == res_b["w_burn"]
+    assert len(res_a["advances"]) == 2
+
+    # Idempotent persistence check: force-replaying epoch 1 on v_a must NOT duplicate SQLite rows
+    v_a.seen_commit_hashes.clear()
+    v_a.prior_frontiers["rle_delta_codec"] = 0.0
+    v_a.champion_wasm["rle_delta_codec"] = v_a.ref_wasm["rle_delta_codec"]
+    res_a2 = v_a.run_epoch(
+        epoch=1, drand_beacon=beacon, reveals=reveals, active_uids=[0, 1, 2, 3],
+        active_hotkeys={0: "hk-val-A", 1: "hk-honest-1", 2: "hk-val-B", 3: "hk-honest-2"},
+        dry_run=True,
+    )
+    assert res_a2["weights"] == res_a["weights"]
+    with sqlite3.connect(tmp_path / "va.db") as conn:
+        assert conn.execute("SELECT COUNT(*) FROM advances WHERE epoch = 1").fetchone()[0] == 2
+        assert conn.execute("SELECT COUNT(*) FROM evaluations WHERE epoch = 1").fetchone()[0] == 2
+
+
+def test_read_metagraph_parses_bittensor11_raw_integer_ipv4_axon() -> None:
+    class _FakeNeuron:
+        def __init__(self, uid: int, hk: str, ip_int: int, port: int) -> None:
+            self.uid = uid
+            self.hotkey = hk
+            self.coldkey = f"ck-{uid}"
+            self.validator_permit = uid == 0
+            self.total_stake = "100.0"
+            self.last_update = 8607422
+            self.raw = {
+                "axon_info": {"ip": ip_int, "port": port, "ip_type": 4, "protocol": 4},
+                "emission": 12345,
+                "incentive": 500,
+                "dividends": 250,
+            }
+
+    class _FakeSub:
+        def read(self, name: str, **kwargs):
+            assert name == "neurons"
+            # 1592615293 == 94.237.97.125
+            return [
+                _FakeNeuron(0, "hk-owner", 0, 0),
+                _FakeNeuron(1, "hk-miner1", 1592615293, 8091),
+            ]
+
+    chain = CycleTitheChainClient(network="test", netuid=673, offline=False)
+    chain._subtensor = _FakeSub()
+    meta = chain.read_metagraph()
+    assert meta["active_uids"] == [0, 1]
+    assert meta["active_hotkeys"] == {0: "hk-owner", 1: "hk-miner1"}
+    assert meta["axon_endpoints"] == {"hk-miner1": "http://94.237.97.125:8091"}
+    assert meta["neurons"][1]["emission"] == 12345

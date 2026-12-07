@@ -54,6 +54,30 @@
       color: var(--warn);
       background: rgba(245, 158, 11, 0.08);
     }
+    .badge-live {
+      font-family: var(--mono);
+      font-size: 11px;
+      font-weight: 600;
+      padding: 4px 10px;
+      border-radius: 4px;
+      border: 1px solid var(--good);
+      color: var(--good);
+      background: rgba(34, 197, 94, 0.1);
+    }
+    .badges { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+    .pill {
+      display: inline-block;
+      font-family: var(--mono);
+      font-size: 11px;
+      padding: 2px 6px;
+      border-radius: 3px;
+      border: 1px solid var(--border);
+      background: var(--panel-2);
+    }
+    .pill.ok { color: var(--good); border-color: rgba(34, 197, 94, 0.4); }
+    .pill.no { color: var(--bad); border-color: rgba(239, 68, 68, 0.4); }
+    a { color: var(--accent); text-decoration: none; }
+    a:hover { text-decoration: underline; }
     .grid { display: grid; grid-template-columns: repeat(12, 1fr); gap: 16px; }
     .card {
       background: var(--panel);
@@ -151,9 +175,36 @@
     <div class="banner">
       <div class="brand">
         <h1>CycleTithe</h1>
-        <span>Verifiable WASM Optimization Ledger</span>
+        <span>Verifiable WASM Optimization Subnet · Bittensor Finney Testnet NetUID 673</span>
       </div>
-      <div class="badge" id="sim-notice">SIMULATION — NO CHAIN TRANSACTION</div>
+      <div class="badges">
+        <div class="badge-live" id="live-badge">LIVE FINNEY TESTNET · NETUID 673</div>
+        <div class="badge" id="sim-notice">SIMULATION — NO CHAIN TRANSACTION</div>
+      </div>
+    </div>
+
+    <div class="card col-12" id="live-testnet-card" style="margin-bottom:16px;">
+      <h2>
+        Live Finney Testnet · NetUID 673 On-Chain Proof &amp; Dual-Validator Consensus
+        <span class="tag" id="live-meta-tag">loading /api/testnet...</span>
+      </h2>
+      <div class="kpi-row" id="live-kpis">
+        <div class="kpi"><div class="lbl">Live Subnet / Block</div><div class="val good" id="lkpi-netuid">NetUID 673</div></div>
+        <div class="kpi"><div class="lbl">Dual-Validator Parity (UID 0 vs UID 2)</div><div class="val good" id="lkpi-consensus">--</div></div>
+        <div class="kpi"><div class="lbl">Live Adversary UID 4 Weight</div><div class="val good" id="lkpi-adv4">--</div></div>
+        <div class="kpi"><div class="lbl">Drand Round / Timelock Commit</div><div class="val" id="lkpi-drand">--</div></div>
+      </div>
+      <div class="grid">
+        <div class="col-6">
+          <table id="live-meta-tbl">
+            <thead><tr><th>UID</th><th>Role / Strategy</th><th>Stake (α₆₇₃)</th><th>Permit</th><th>Live Weight</th><th>Axon / Last Update</th></tr></thead>
+            <tbody></tbody>
+          </table>
+        </div>
+        <div class="col-6">
+          <pre id="live-proof-pre">Waiting for live NetUID 673 receipt (/api/testnet)...</pre>
+        </div>
+      </div>
     </div>
 
     <div class="kpi-row" id="kpis">
@@ -205,7 +256,15 @@
 
   <script>
     async function loadAll() {
-      const [recRes, corRes] = await Promise.all([fetch('/api/receipts'), fetch('/api/correlation')]);
+      const [recRes, corRes, tnRes] = await Promise.all([
+        fetch('/api/receipts'),
+        fetch('/api/correlation'),
+        fetch('/api/testnet'),
+      ]);
+      if (tnRes.ok) {
+        const tn = await tnRes.json();
+        renderTestnetLive(tn);
+      }
       if (recRes.ok) {
         const receipts = await recRes.json();
         renderReceipts(receipts);
@@ -215,6 +274,67 @@
         renderCorrelation(corr);
       }
       await runSim();
+    }
+
+    function renderTestnetLive(data) {
+      if (!data || !data.live_available) {
+        document.getElementById('live-meta-tag').textContent = 'offline mode (no live receipt file)';
+        return;
+      }
+      const c = data.dual_validator_consensus || {};
+      const allOk = c.cost_matrix_identical && c.weights_identical && c.advances_identical && c.adversary_uid4_zero_weight;
+      document.getElementById('live-meta-tag').textContent = `block ${data.block} · ${data.generated_at_utc}`;
+      document.getElementById('lkpi-netuid').textContent = `NetUID ${data.netuid} · #${data.block}`;
+      document.getElementById('lkpi-consensus').textContent = allOk ? 'BIT-EXACT (100%)' : 'CHECK';
+      const wMap = (data.validator_val1 && data.validator_val1.weights) || (data.validator_owner && data.validator_owner.weights) || {};
+      document.getElementById('lkpi-adv4').textContent = Number(wMap['4'] ?? 0).toFixed(4);
+      const subV1 = (data.validator_val1 && data.validator_val1.submit_result) || {};
+      const subV0 = (data.validator_owner && data.validator_owner.submit_result) || {};
+      const dr = (data.drand_beacon && data.drand_beacon.round) || '--';
+      document.getElementById('lkpi-drand').textContent = `${dr} · ${subV1.extrinsic_id || subV0.extrinsic_id || 'submitted'}`;
+
+      const roleMap = {
+        0: 'owner / validator + burn',
+        1: 'miner1 (honest_v1)',
+        2: 'val1 (independent validator)',
+        3: 'miner2 (honest_v2)',
+        4: 'adversary (overfitter)',
+      };
+      const tbody = document.querySelector('#live-meta-tbl tbody');
+      tbody.innerHTML = '';
+      for (const n of data.metagraph || []) {
+        const w = wMap[String(n.uid)];
+        const wText = w !== undefined ? Number(w).toFixed(4) : '--';
+        const wCls = n.uid === 4 && Number(w) === 0 ? 'good' : (Number(w) > 0 && n.uid !== 0 ? 'good' : '');
+        const tr = document.createElement('tr');
+        tr.innerHTML = `
+          <td>UID ${n.uid}</td>
+          <td>${roleMap[n.uid] || n.hotkey.slice(0, 10)}</td>
+          <td>${n.total_stake || '--'}</td>
+          <td><span class="pill ${n.validator_permit ? 'ok' : ''}">${n.validator_permit ? 'YES' : 'NO'}</span></td>
+          <td class="${wCls}">${wText}</td>
+          <td>${n.axon_endpoint ? n.axon_endpoint.replace('http://', '') : ('blk ' + n.last_update)}</td>
+        `;
+        tbody.appendChild(tr);
+      }
+
+      const commits = data.channel_commitments || [];
+      const advs = (data.validator_val1 && data.validator_val1.advances) || (data.validator_owner && data.validator_owner.advances) || [];
+      const rejs = (data.validator_val1 && data.validator_val1.rejections) || (data.validator_owner && data.validator_owner.rejections) || [];
+      const lines = [
+        `Genesis NetUID 673: register_subnet=8596581-0007 | identity=8596584-0007 | start_call=8596587-0006`,
+        `Live Epoch ${data.epoch} | Pinned Drand Quicknet Round: ${dr} (${(data.drand_beacon || {}).source || 'live'})`,
+        `On-Chain Channel Commitments: ${commits.length} compact ct1|... payloads (max ${Math.max(0, ...commits.map(x => x.wire_bytes || 0))}B <= 128B cap)`,
+        `Dual-Validator Consensus (UID 0 owner vs UID 2 val1):`,
+        `  cost_matrix_identical=${c.cost_matrix_identical} | weights_identical=${c.weights_identical} | advances_identical=${c.advances_identical}`,
+        `  UID 0 audit_digest: ${((data.validator_owner || {}).audit_digest || '').slice(0, 24)}...`,
+        `  UID 2 audit_digest: ${((data.validator_val1 || {}).audit_digest || '').slice(0, 24)}...`,
+        `Live Weight Commit (UID 2 val1): eid=${subV1.extrinsic_id || '--'} mode=${subV1.mode || '--'} reveal_round=${subV1.reveal_round || '--'}`,
+        `Live Weight Commit (UID 0 owner): eid=${subV0.extrinsic_id || '--'} mode=${subV0.mode || '--'} reveal_round=${subV0.reveal_round || '--'}`,
+        `Live Frontier Advances (${advs.length}): ` + advs.slice(0, 4).map(a => `UID ${a.uid} ${a.task_id} (+${Number(a.delta).toFixed(3)})`).join(', '),
+        `Live Tail-Gate Rejections (${rejs.length}): ` + rejs.slice(0, 4).map(r => `UID ${r.uid} ${r.task_id} (${r.reason})`).join(', '),
+      ];
+      document.getElementById('live-proof-pre').textContent = lines.join('\n');
     }
 
     function renderReceipts(data) {

@@ -11,28 +11,28 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-from cycletithe.scoring import canonicalize_kernel
-
 BANNED_KERNEL_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("unsafe_keyword", re.compile(r"\bunsafe\b")),
     ("include_macro", re.compile(r"\binclude(?:_bytes|_str)?\s*!")),
     (
         "std_io_or_sys",
         re.compile(
-            r"\b(?:std|core)::(?:time|fs|net|env|process|thread|os|ffi)\b"
-            r"|\buse\s+(?:std|core)::\{[^}]*\b(?:time|fs|net|env|process|thread|os|ffi)\b"
+            r"\b(?:std|core)\s*::\s*(?:time|fs|net|env|process|thread|os|ffi|io)\b"
+            r"|\buse\s+(?:std|core)\s*::\s*\{[^}]*\b(?:time|fs|net|env|process|thread|os|ffi|io)\b"
         ),
     ),
     ("extern_abi", re.compile(r"\bextern\b")),
     (
         "export_attr",
         re.compile(
-            r"#\s*!?\s*\[\s*(?:no_mangle|export_name|link(?:_section)?|path|cfg_attr|recursion_limit)\b"
+            r"#\s*!?\s*\[\s*(?:no_mangle|export_name|link(?:_section)?|path|cfg_attr|recursion_limit|global_allocator)\b"
         ),
     ),
     ("inline_asm", re.compile(r"\b(?:global_)?asm\s*!")),
     ("macro_rules_def", re.compile(r"\bmacro_rules\s*!")),
 )
+
+DEFAULT_COMPILE_MAX_AS_BYTES = 6 * 1024 * 1024 * 1024  # 6 GiB virtual address ceiling
 
 _RUSTC_VERSION_CACHE: dict[str, str] = {}
 
@@ -179,7 +179,7 @@ def compile_kernel_to_wasm(
         key_h.update((template_dir / "src" / "lib.rs").read_bytes())
         if (template_dir / "Cargo.lock").exists():
             key_h.update((template_dir / "Cargo.lock").read_bytes())
-        key_h.update(canonicalize_kernel(kernel_bytes))
+        key_h.update(kernel_bytes)
         cache_path = cache_dir / f"{crate_lib_name}_{key_h.hexdigest()}.wasm"
         if cache_path.exists():
             return cache_path.read_bytes()
@@ -204,6 +204,18 @@ def compile_kernel_to_wasm(
             "CARGO_PROFILE_RELEASE_LTO": "true",
             "CARGO_NET_OFFLINE": "true",
         }
+        def _limit_compile_resources() -> None:
+            resource.setrlimit(resource.RLIMIT_CPU, (timeout_sec, timeout_sec))
+            try:
+                soft_as, hard_as = resource.getrlimit(resource.RLIMIT_AS)
+                cap = DEFAULT_COMPILE_MAX_AS_BYTES
+                if hard_as != resource.RLIM_INFINITY:
+                    cap = min(cap, hard_as)
+                if soft_as == resource.RLIM_INFINITY or soft_as > cap:
+                    resource.setrlimit(resource.RLIMIT_AS, (cap, cap if hard_as == resource.RLIM_INFINITY else hard_as))
+            except (ValueError, OSError):
+                pass
+
         try:
             proc = subprocess.run(
                 [cargo_bin, "build", "--lib", "--target", "wasm32-wasip1", "--release", "--offline"],
@@ -213,7 +225,7 @@ def compile_kernel_to_wasm(
                 text=True,
                 timeout=timeout_sec,
                 check=False,
-                preexec_fn=lambda: resource.setrlimit(resource.RLIMIT_CPU, (timeout_sec, timeout_sec)),
+                preexec_fn=_limit_compile_resources,
             )
         except subprocess.TimeoutExpired as exc:
             raise SandboxBuildError("cargo_timeout") from exc

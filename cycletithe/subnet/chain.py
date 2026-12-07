@@ -14,6 +14,9 @@ from cycletithe.subnet.protocol import CommitPayload
 QUICKNET_CHAIN_HASH = "52db9ba70e0cc0f6eaf7803dd07447a1f5477735fd3f661792ba94600c84e971"
 QUICKNET_BASE_URL = f"https://api.drand.sh/{QUICKNET_CHAIN_HASH}/public"
 QUICKNET_LATEST_URL = f"{QUICKNET_BASE_URL}/latest"
+QUICKNET_GENESIS_TS = 1692803367
+QUICKNET_PERIOD_S = 3
+MAX_RAW_COMMITMENT_BYTES = 128
 
 TASK_CHANNELS: dict[str, int] = {
     "int8_quant_dot": 0,
@@ -21,6 +24,56 @@ TASK_CHANNELS: dict[str, int] = {
     "merkle_blake3_batch": 2,
     "rle_delta_codec": 3,
 }
+CHANNEL_TASKS: dict[int, str] = {v: k for k, v in TASK_CHANNELS.items()}
+
+
+def drand_round_for_timestamp(unix_ts: float) -> int:
+    """Map a UNIX timestamp (seconds) deterministically to a Drand Quicknet round."""
+    if unix_ts <= QUICKNET_GENESIS_TS:
+        return 1
+    return int((unix_ts - QUICKNET_GENESIS_TS) // QUICKNET_PERIOD_S) + 1
+
+
+def encode_compact_commitment(payload: CommitPayload) -> str:
+    """Encode on-chain commitment strictly within Substrate's 128-byte Raw data cap (~71B)."""
+    if payload.task_id not in TASK_CHANNELS:
+        raise ValueError(f"unknown_task_id:{payload.task_id}")
+    ch = TASK_CHANNELS[payload.task_id]
+    wire = f"ct1|{ch}|{int(payload.epoch)}|{payload.commit_hash.lower().strip()}"
+    if len(wire.encode("utf-8")) > MAX_RAW_COMMITMENT_BYTES:
+        raise ValueError(f"commitment_exceeds_raw_cap:{len(wire)}>{MAX_RAW_COMMITMENT_BYTES}")
+    return wire
+
+
+def decode_compact_commitment(
+    blob: str,
+    chain_hotkey: str,
+    chain_uid: int = 0,
+    chain_block: int = 0,
+    endpoint_url: str = "",
+) -> CommitPayload | None:
+    """Decode compact ct1|<ch>|<epoch>|<commit_hash> wire format into CommitPayload."""
+    parts = blob.strip().split("|")
+    if len(parts) != 4 or parts[0] != "ct1":
+        return None
+    try:
+        ch = int(parts[1])
+        epoch = int(parts[2])
+    except ValueError:
+        return None
+    task_id = CHANNEL_TASKS.get(ch)
+    commit_hash = parts[3].strip().lower()
+    if task_id is None or len(commit_hash) != 64:
+        return None
+    return CommitPayload(
+        hotkey=str(chain_hotkey),
+        uid=int(chain_uid),
+        task_id=task_id,
+        commit_hash=commit_hash,
+        commit_block=int(chain_block),
+        epoch=epoch,
+        endpoint_url=endpoint_url,
+    )
 
 
 def _to_json_safe(obj: Any) -> Any:
@@ -106,6 +159,119 @@ class CycleTitheChainClient:
             return self._offline_block
         return int(self._sub().block)
 
+    def block_timestamp_s(self, block_number: int) -> float | None:
+        """Query immutable on-chain Timestamp.Now (UTC seconds) at block_number for pinned Drand."""
+        if self.offline:
+            return float(QUICKNET_GENESIS_TS + (int(block_number) * 12))
+        sub = self._sub()
+        try:
+            async def _fetch_ts() -> float | None:
+                s = sub._client._substrate
+                bh = await s.block_hash(int(block_number))
+                if not bh:
+                    return None
+                raw_ms = await s.query("Timestamp", "Now", [], block_hash=bh)
+                return float(int(str(raw_ms))) / 1000.0
+
+            return sub._call(_fetch_ts())
+        except Exception:
+            return None
+
+    def pin_drand_round_for_block(self, target_block: int, safety_lag_rounds: int = 2) -> int:
+        """Deterministically derive the Drand Quicknet round for an epoch boundary block."""
+        if self.offline:
+            return 10_000_000 + int(target_block)
+        ts = self.block_timestamp_s(target_block)
+        if ts is None:
+            cur_blk = self.current_block()
+            ts = time.time() - max(0, cur_blk - int(target_block)) * 12.0
+        return max(1, drand_round_for_timestamp(ts) - int(safety_lag_rounds))
+
+    def read_metagraph(self) -> dict[str, Any]:
+        """Fetch active UIDs, hotkey map, and on-chain Axon HTTP endpoints for self.netuid."""
+        if self.offline:
+            uid_to_hk: dict[int, str] = {}
+            axon_endpoints: dict[str, str] = {}
+            for hk, rec in self._offline_axons.items():
+                ip = str(rec.get("ip", "")).strip()
+                port = int(rec.get("port", 0))
+                if ip and ip != "0.0.0.0" and port > 0:
+                    axon_endpoints[hk] = f"http://{ip}:{port}"
+            for item in self._offline_commitments.values():
+                u = item.get("uid")
+                hk = item.get("hotkey")
+                if u is not None and hk:
+                    uid_to_hk[int(u)] = str(hk)
+                ep = item.get("endpoint_url")
+                if hk and ep and hk not in axon_endpoints:
+                    axon_endpoints[str(hk)] = str(ep)
+            active_uids = sorted(set(uid_to_hk.keys()) | {0})
+            return {
+                "active_uids": active_uids,
+                "active_hotkeys": uid_to_hk,
+                "axon_endpoints": axon_endpoints,
+                "neurons": [],
+            }
+
+        import ipaddress
+
+        sub = self._sub()
+        neurons = sub.read("neurons", netuid=self.netuid, lite=False)
+        active_uids: list[int] = []
+        active_hotkeys: dict[int, str] = {}
+        axon_endpoints: dict[str, str] = {}
+        neuron_rows: list[dict[str, Any]] = []
+        for n in neurons:
+            uid = int(n.uid)
+            hk = str(n.hotkey)
+            active_uids.append(uid)
+            active_hotkeys[uid] = hk
+            raw_dict = getattr(n, "raw", None)
+            if not isinstance(raw_dict, dict):
+                raw_dict = {}
+            axon = (
+                getattr(n, "axon", None)
+                or getattr(n, "axon_info", None)
+                or raw_dict.get("axon_info")
+                or raw_dict.get("axon")
+            )
+            axon_ip = ""
+            axon_port = 0
+            if axon is not None:
+                raw_ip = getattr(axon, "ip", None)
+                if raw_ip is None and isinstance(axon, dict):
+                    raw_ip = axon.get("ip")
+                raw_port = getattr(axon, "port", 0)
+                if not raw_port and isinstance(axon, dict):
+                    raw_port = axon.get("port", 0)
+                axon_port = int(raw_port or 0)
+                if isinstance(raw_ip, int) and raw_ip > 0:
+                    axon_ip = str(ipaddress.ip_address(raw_ip))
+                elif isinstance(raw_ip, str) and raw_ip and raw_ip != "0.0.0.0":
+                    axon_ip = raw_ip.strip()
+                if axon_ip and axon_port > 0:
+                    axon_endpoints[hk] = f"http://{axon_ip}:{axon_port}"
+            neuron_rows.append(
+                {
+                    "uid": uid,
+                    "hotkey": hk,
+                    "coldkey": str(getattr(n, "coldkey", "")),
+                    "validator_permit": bool(getattr(n, "validator_permit", False)),
+                    "total_stake": str(getattr(n, "total_stake", "")),
+                    "emission": int(raw_dict.get("emission", 0) or 0),
+                    "incentive": int(raw_dict.get("incentive", 0) or 0),
+                    "dividends": int(raw_dict.get("dividends", 0) or 0),
+                    "last_update": int(getattr(n, "last_update", 0)),
+                    "axon_endpoint": axon_endpoints.get(hk, ""),
+                }
+            )
+        return {
+            "active_uids": sorted(active_uids),
+            "active_hotkeys": active_hotkeys,
+            "axon_endpoints": axon_endpoints,
+            "neurons": neuron_rows,
+        }
+
     def advance_offline_block(self, delta: int = 1) -> int:
         self._offline_block += int(delta)
         return self._offline_block
@@ -173,8 +339,17 @@ class CycleTitheChainClient:
                 "version": int(version),
             },
             wallet=wallet,
+            policy=None,
         )
-        return {"success": True, "offline": False, "result": _to_json_safe(res)}
+        ok = bool(getattr(res, "success", False))
+        return {
+            "success": ok,
+            "offline": False,
+            "extrinsic_id": getattr(res, "extrinsic_id", None),
+            "block_hash": getattr(res, "block_hash", None),
+            "error": str(res.error) if getattr(res, "error", None) else None,
+            "result": _to_json_safe(res),
+        }
 
     def post_commitment(
         self,
@@ -184,44 +359,68 @@ class CycleTitheChainClient:
         max_burn_tao: float = 0.1,
     ) -> dict[str, Any]:
         channel = TASK_CHANNELS.get(payload.task_id, 0)
-        data_str = json.dumps(payload.model_dump(), sort_keys=True, separators=(",", ":"))
+        wire_str = encode_compact_commitment(payload)
         if self.offline:
             key = f"{payload.hotkey}:{channel}:{payload.task_id}"
             self._offline_commitments[key] = {
+                "uid": int(payload.uid),
                 "hotkey": payload.hotkey,
                 "channel": channel,
                 "task_id": payload.task_id,
                 "block": payload.commit_block,
                 "reveal_round": reveal_round,
-                "data": data_str,
+                "endpoint_url": payload.endpoint_url,
+                "data": wire_str,
             }
-            return {"success": True, "offline": True, "key": key, "channel": channel}
+            return {
+                "success": True,
+                "offline": True,
+                "key": key,
+                "channel": channel,
+                "wire_bytes": len(wire_str.encode("utf-8")),
+            }
         sub = self._sub()
         hk = wallet.hotkey.ss58_address
         args: dict[str, Any] = {
             "netuid": self.netuid,
             "mechid": 0,
             "channel": channel,
-            "data": data_str,
+            "data": wire_str,
             "max_burn_tao": float(max_burn_tao),
             "hotkey_ss58": hk,
             "encoding": "utf8",
         }
         if reveal_round is not None:
             args["reveal_round"] = int(reveal_round)
-        res = sub.execute_tool("set_channel_commitment", args, wallet=wallet)
-        return {"success": True, "offline": False, "channel": channel, "result": _to_json_safe(res)}
+        res = sub.execute_tool("set_channel_commitment", args, wallet=wallet, policy=None)
+        ok = bool(getattr(res, "success", False))
+        return {
+            "success": ok,
+            "offline": False,
+            "channel": channel,
+            "wire_bytes": len(wire_str.encode("utf-8")),
+            "extrinsic_id": getattr(res, "extrinsic_id", None),
+            "block_hash": getattr(res, "block_hash", None),
+            "error": str(res.error) if getattr(res, "error", None) else None,
+            "result": _to_json_safe(res),
+        }
 
     def _parse_commitment_entry(
         self,
         entry: Any,
         chain_hotkey: str | None = None,
         hotkeys_to_uids: dict[str, int] | None = None,
+        axon_endpoints: dict[str, str] | None = None,
     ) -> CommitPayload | None:
+        entry_endpoint = ""
+        entry_uid = 0
         if isinstance(entry, dict):
             blob = entry.get("commitment") or entry.get("data")
             entry_hk = entry.get("hotkey") or chain_hotkey
             entry_block = entry.get("block")
+            entry_endpoint = str(entry.get("endpoint_url") or "")
+            if entry.get("uid") is not None:
+                entry_uid = int(entry["uid"])
         else:
             blob = entry
             entry_hk = chain_hotkey
@@ -230,19 +429,45 @@ class CycleTitheChainClient:
             blob = blob["data"]
         if not isinstance(blob, str):
             return None
+
+        resolved_hk = str(entry_hk or "")
+        resolved_uid = (
+            int(hotkeys_to_uids[resolved_hk])
+            if (hotkeys_to_uids and resolved_hk in hotkeys_to_uids)
+            else entry_uid
+        )
+        resolved_ep = entry_endpoint or ((axon_endpoints or {}).get(resolved_hk, ""))
+
+        if blob.startswith("ct1|"):
+            if not resolved_hk:
+                return None
+            return decode_compact_commitment(
+                blob,
+                chain_hotkey=resolved_hk,
+                chain_uid=resolved_uid,
+                chain_block=int(entry_block) if entry_block is not None else 0,
+                endpoint_url=resolved_ep,
+            )
+
         parsed = json.loads(blob)
         if not isinstance(parsed, dict):
             return None
         # Always trust chain-authenticated metadata over self-authored JSON claims
-        if entry_hk:
-            parsed["hotkey"] = str(entry_hk)
-            if hotkeys_to_uids and entry_hk in hotkeys_to_uids:
-                parsed["uid"] = int(hotkeys_to_uids[entry_hk])
+        if resolved_hk:
+            parsed["hotkey"] = resolved_hk
+            if hotkeys_to_uids and resolved_hk in hotkeys_to_uids:
+                parsed["uid"] = int(hotkeys_to_uids[resolved_hk])
         if entry_block is not None:
             parsed["commit_block"] = int(entry_block)
+        if not parsed.get("endpoint_url") and resolved_ep:
+            parsed["endpoint_url"] = resolved_ep
         return CommitPayload(**parsed)
 
-    def read_commitments(self, hotkeys_to_uids: dict[str, int] | None = None) -> list[CommitPayload]:
+    def read_commitments(
+        self,
+        hotkeys_to_uids: dict[str, int] | None = None,
+        axon_endpoints: dict[str, str] | None = None,
+    ) -> list[CommitPayload]:
         out: list[CommitPayload] = []
         seen_keys: set[tuple[str, str, str]] = set()
         if self.offline:
@@ -252,6 +477,7 @@ class CycleTitheChainClient:
                         item,
                         chain_hotkey=str(item.get("hotkey", "")),
                         hotkeys_to_uids=hotkeys_to_uids,
+                        axon_endpoints=axon_endpoints,
                     )
                     if cp is not None:
                         out.append(cp)
@@ -274,7 +500,10 @@ class CycleTitheChainClient:
                             )
                         )
                         cp = self._parse_commitment_entry(
-                            entry, chain_hotkey=hk, hotkeys_to_uids=hotkeys_to_uids
+                            entry,
+                            chain_hotkey=hk,
+                            hotkeys_to_uids=hotkeys_to_uids,
+                            axon_endpoints=axon_endpoints,
                         )
                         if cp is not None:
                             k = (cp.hotkey, cp.task_id, cp.commit_hash)
@@ -288,7 +517,11 @@ class CycleTitheChainClient:
             raw_commits = _to_json_safe(sub.read("commitments", netuid=self.netuid))
             candidates = raw_commits.values() if isinstance(raw_commits, dict) else (raw_commits or [])
             for entry in candidates:
-                cp = self._parse_commitment_entry(entry, hotkeys_to_uids=hotkeys_to_uids)
+                cp = self._parse_commitment_entry(
+                    entry,
+                    hotkeys_to_uids=hotkeys_to_uids,
+                    axon_endpoints=axon_endpoints,
+                )
                 if cp is not None:
                     k = (cp.hotkey, cp.task_id, cp.commit_hash)
                     if k not in seen_keys:
@@ -323,34 +556,29 @@ class CycleTitheChainClient:
             self._offline_weights_log.append(record)
             return {"success": True, "offline": self.offline, "dry_run": dry_run, "record": record}
 
-        import bittensor as bt
-
         sub = self._sub()
-        cr_enabled = False
-        try:
-            cr_enabled = bool(sub.read("commit_reveal_enabled", netuid=self.netuid))
-        except Exception:
-            cr_enabled = False
-
-        if cr_enabled and use_commit_weights:
-            res = sub.execute_tool(
-                "commit_weights",
-                {
-                    "netuid": self.netuid,
-                    "uids": record["uids"],
-                    "weights": record["weights"],
-                    "mechid": 0,
-                    "version_key": 0,
-                },
-                wallet=wallet,
-            )
-            return {"success": True, "mode": "commit_weights", "result": _to_json_safe(res)}
-
-        res = bt.set_weights(
-            self.netuid,
-            record["weights"],
-            uids=record["uids"],
+        # bittensor==11.3.8 set_weights auto-selects Drand timelock commit-reveal
+        # when commit_reveal_weights_enabled=True, or plaintext when disabled.
+        res = sub.execute_tool(
+            "set_weights",
+            {
+                "netuid": self.netuid,
+                "uids": record["uids"],
+                "weights": record["weights"],
+                "mechid": 0,
+                "version_key": 0,
+            },
             wallet=wallet,
-            network=self.network,
+            policy=None,
         )
-        return {"success": True, "mode": "set_weights", "result": _to_json_safe(res)}
+        ok = bool(getattr(res, "success", False))
+        res_data = getattr(res, "data", None) or {}
+        return {
+            "success": ok,
+            "mode": "timelocked_set_weights" if res_data.get("reveal_round") else "set_weights",
+            "extrinsic_id": getattr(res, "extrinsic_id", None),
+            "block_hash": getattr(res, "block_hash", None),
+            "reveal_round": res_data.get("reveal_round"),
+            "error": str(res.error) if getattr(res, "error", None) else None,
+            "result": _to_json_safe(res),
+        }

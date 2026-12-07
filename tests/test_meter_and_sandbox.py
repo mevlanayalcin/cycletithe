@@ -113,3 +113,39 @@ def test_sandbox_blocks_whitespace_braced_attr_and_timeout(tmp_path: Path, monke
     monkeypatch.setattr(subprocess, "run", fake_timeout)
     with pytest.raises(SandboxBuildError, match="cargo_timeout"):
         compile_kernel_to_wasm(crate_dir, b"pub fn solve(_i: &[u8], _o: &mut Vec<u8>) {}", timeout_sec=1)
+
+
+def test_sandbox_blocks_spaced_std_io_and_global_allocator() -> None:
+    bypasses = [
+        b"use std :: fs :: read; pub fn solve() {}",
+        b"use std::io::Write; pub fn solve() {}",
+        b"use std :: { io, collections }; pub fn solve() {}",
+        b"#[global_allocator] static A: usize = 0; pub fn solve() {}",
+    ]
+    for code in bypasses:
+        with pytest.raises(SandboxSecurityError):
+            validate_kernel_source(code)
+
+
+def test_meter_rejects_oversized_initial_memory_and_code_section() -> None:
+    # WASM Memory section (id=5), len=3, count=1, flags=0 (no max), initial_pages=100 (>64)
+    big_mem_wasm = b"\x00asm\x01\x00\x00\x00\x05\x03\x01\x00\x64"
+    with pytest.raises(MeterError, match="initial_memory_too_large"):
+        inspect_wasm_binary(big_mem_wasm, max_initial_memory_pages=64)
+
+    # WASM Code section (id=10) exceeding max_code_section_bytes
+    big_code_wasm = b"\x00asm\x01\x00\x00\x00\x0a\x80\x80\x0d" + b"\x00" * 212_992
+    with pytest.raises(MeterError, match="code_section_too_large"):
+        inspect_wasm_binary(big_code_wasm, max_wasm_bytes=300_000, max_code_section_bytes=196_608)
+
+
+def test_cached_reference_batch_matches_uncached_evaluation(tmp_path: Path) -> None:
+    crate_dir = _create_mini_crate(tmp_path / "mini_cache")
+    ref_src = (crate_dir / "src" / "kernel.rs").read_bytes()
+    ref_wasm = compile_kernel_to_wasm(crate_dir, ref_src)
+    meter = DeterministicWasmMeter()
+    inputs = [b"\x01\x02\x03\x04" * 16, b"\xaa\xbb" * 32]
+    ref_stats = meter.evaluate_reference_batch(ref_wasm, inputs)
+    r_uncached = meter.evaluate_candidate(ref_wasm, ref_wasm, inputs)
+    r_cached = meter.evaluate_candidate(ref_wasm, ref_wasm, inputs, ref_stats=ref_stats)
+    assert r_cached == r_uncached

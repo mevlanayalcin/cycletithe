@@ -132,18 +132,21 @@ class CycleTitheMiner:
 def main() -> None:
     parser = argparse.ArgumentParser(description="CycleTithe Miner Runner")
     parser.add_argument("--network", default="test")
-    parser.add_argument("--netuid", type=int, default=1)
+    parser.add_argument("--netuid", type=int, default=673)
     parser.add_argument("--offline", action="store_true")
     parser.add_argument("--uid", type=int, default=1)
     parser.add_argument("--hotkey", default="miner-offline-hk")
     parser.add_argument("--strategy", default="honest_v2")
     parser.add_argument("--task-id", default="int8_quant_dot")
+    parser.add_argument("--tasks", default=None, help="'all' or comma-separated task IDs")
     parser.add_argument("--epoch", type=int, default=1)
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8091)
+    parser.add_argument("--serve-axon-ip", default=None, help="Public IP to publish via serve_axon")
     parser.add_argument("--serve", action="store_true")
     parser.add_argument("--wallet-name", default=None)
     parser.add_argument("--wallet-hotkey", default="default")
+    parser.add_argument("--wallet-path", default="/home/dell/.bittensor/wallets")
     args = parser.parse_args()
 
     wallet = None
@@ -151,19 +154,30 @@ def main() -> None:
     if args.wallet_name and not args.offline:
         import bittensor as bt
 
-        wallet = bt.Wallet(name=args.wallet_name, hotkey=args.wallet_hotkey)
+        wallet = bt.Wallet(name=args.wallet_name, hotkey=args.wallet_hotkey, path=args.wallet_path)
         hotkey = wallet.hotkey.ss58_address
 
     chain = CycleTitheChainClient(network=args.network, netuid=args.netuid, offline=args.offline)
+    pub_host = args.serve_axon_ip or args.host
     miner = CycleTitheMiner(
         uid=args.uid,
         hotkey=hotkey,
         chain=chain,
         strategy=args.strategy,
-        endpoint_url=f"http://{args.host}:{args.port}",
+        endpoint_url=f"http://{pub_host}:{args.port}",
     )
-    commit, _ = miner.prepare_and_commit(task_id=args.task_id, epoch=args.epoch, wallet=wallet)
-    print(f"Committed {commit.task_id} hash={commit.commit_hash[:12]}... block={commit.commit_block}")
+    if args.serve_axon_ip and wallet is not None and not args.offline:
+        ax_res = chain.serve_axon_endpoint(wallet, ip=args.serve_axon_ip, port=args.port)
+        print(f"serve_axon: success={ax_res['success']} eid={ax_res.get('extrinsic_id')} err={ax_res.get('error')}", flush=True)
+
+    task_ids = (
+        sorted(miner.tasks.keys())
+        if args.tasks == "all"
+        else ([t.strip() for t in args.tasks.split(",") if t.strip()] if args.tasks else [args.task_id])
+    )
+    for tid in task_ids:
+        commit, _ = miner.prepare_and_commit(task_id=tid, epoch=args.epoch, wallet=wallet)
+        print(f"Committed {commit.task_id} hash={commit.commit_hash[:12]}... block={commit.commit_block}", flush=True)
     if args.serve:
         import uvicorn
 

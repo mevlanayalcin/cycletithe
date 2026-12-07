@@ -3,7 +3,8 @@
 Verifiable compute and algorithmic code-optimization subnet for Bittensor (`wasm32-wasip1` + Wasmtime deterministic fuel metering + telescoping frontier attribution).
 
 **Author:** `@mevlanayalcin` (solo entry, 2026 Bittensor Global Hackathon — Track 1: *Build a Subnet*)  
-**Repository:** `https://github.com/mevlanayalcin/cycletithe` (MIT)
+**Repository:** `https://github.com/mevlanayalcin/cycletithe` (MIT)  
+**Live Explorer MVP:** `https://cycletithe.94-237-97-125.sslip.io` | **Live Finney Testnet:** **`NetUID 673`**
 
 ---
 
@@ -11,14 +12,14 @@ Verifiable compute and algorithmic code-optimization subnet for Bittensor (`wasm
 
 | Component | Status | Scope / Verification |
 |---|---|---|
-| Core incentive & hotkey-bound ledger math (`cycletithe/scoring.py`) | `reproducible locally` | 8 unit tests in `tests/test_scoring.py` |
-| Isolated Rust->WASM sandbox & Wasmtime meter (`sandbox.py`, `meter.py`) | `reproducible locally` | `rustc 1.100.1`, `wasmtime==51.0.0`, 4 tests in `tests/test_meter_and_sandbox.py` |
+| Core incentive & hotkey-bound ledger math (`cycletithe/scoring.py`) | `reproducible locally` | 10 unit tests in `tests/test_scoring.py` (includes intra-epoch champion ratchet & string-safe canonicalizer) |
+| Isolated Rust->WASM sandbox & Wasmtime meter (`sandbox.py`, `meter.py`) | `reproducible locally` | `rustc 1.100.1`, `wasmtime==51.0.0`, `RLIMIT_CPU`+`RLIMIT_AS`, WASM code/data/initial-memory caps, 7 tests in `tests/test_meter_and_sandbox.py` |
 | 4 Rust optimization tasks + Zen 5 vs Fuel benchmark (`scripts/measure_correlation.py`) | `reproducible locally` | `fuel_pearson=0.9132`, `paid_cost_pearson=0.9015`, `per_task_sel=4/4`, 12/12 adversaries rejected |
 | 10-epoch adversarial simulation & SN83 counterfactual (`cycletithe/sim/adversarial_sim.py`) | `reproducible locally` | Deterministic SHA-verified JSON replay, 20-UID Sybil share `0.0000` vs `97.6%` synthetic SN83 |
-| Validator / Miner HTTP runtime (`bittensor==11.3.8`, FastAPI Axon) | `reproducible locally` | Offline commit-seed-reveal-SQLite + restart hydration tests in `tests/test_subnet_protocol.py` |
-| Verification console & simulator (`web/app.py`, `web/index.html`) | `reproducible locally` | **SIMULATION — NO CHAIN TRANSACTION** (`tests/test_web.py`) |
-| Live Finney Testnet deployment (**`NetUID 673`**) | `live` | Registered `NetUID 673` (`8596581-0007`), identity (`8596584-0007`), `start_call` (`8596587-0006`), UID 0 stake (`8596609-0006`), UID 1 reg (`8596626-0007`), channel commitment (`8596630-0007`), Drand timelock `set_weights` (`8596688-0006`); receipts in [docs/TESTNET_STATUS.md](docs/TESTNET_STATUS.md) |
-| Continuous multi-epoch emission & external kernel bounties | `planned` | Target for Checkpoint #2 (Dec 13–22, 2026) extending live `NetUID 673` |
+| Validator / Miner HTTP runtime (`bittensor==11.3.8`, FastAPI Axon) | `live` | Compact 72B `ct1|...` commitments, `Neuron.raw["axon_info"]` resolution, block-pinned Drand, idempotent SQLite (`tests/test_subnet_protocol.py`) |
+| Live Verification Console & Counterfactual Simulator (`web/app.py`, `web/index.html`) | `live` | Hosted at `https://cycletithe.94-237-97-125.sslip.io` (`/api/testnet`, `/api/reveal/{hash}`, plus clearly badged `SIMULATION — NO CHAIN TRANSACTION` `/api/simulate`, 3 tests in `tests/test_web.py`) |
+| Live 5-UID Finney Testnet & Dual-Validator Consensus (**`NetUID 673`**) | `live` | 5 live UIDs (`0..4`), 3 `serve_axon` endpoints, 12x 72B channel commits, bit-exact `UID 0` vs `UID 2` consensus on Drand round `34609506`, adversary `UID 4 = 0.0000`, live timelocked `set_weights` (`8607497-0008`); full receipts in [docs/TESTNET_STATUS.md](docs/TESTNET_STATUS.md) & [docs/testnet_live_epochs.json](docs/testnet_live_epochs.json) |
+| External kernel sponsor bounties & rootless container workers | `planned` | Target for Checkpoint #2 (Dec 13–22, 2026) and post-hackathon rollout |
 
 ---
 

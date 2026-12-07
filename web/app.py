@@ -22,6 +22,8 @@ ROOT = Path(__file__).resolve().parent.parent
 WEB_DIR = Path(__file__).resolve().parent
 RECEIPTS_PATH = WEB_DIR / "data" / "epoch_receipts.json"
 CORRELATION_PATH = ROOT / "docs" / "benchmarks" / "fuel_wallclock_correlation.json"
+TESTNET_LIVE_PATH = ROOT / "docs" / "testnet_live_epochs.json"
+LIVE_REVEALS_PATH = Path("/home/dell/.local/share/cycletithe/live_reveals.json")
 
 NOTICE = "SIMULATION — NO CHAIN TRANSACTION"
 
@@ -59,7 +61,32 @@ def health() -> dict[str, Any]:
         "notice": NOTICE,
         "receipts_loaded": RECEIPTS_PATH.exists(),
         "correlation_loaded": CORRELATION_PATH.exists(),
+        "testnet_live_loaded": TESTNET_LIVE_PATH.exists(),
+        "netuid": 673,
     }
+
+
+@app.get("/api/testnet")
+def get_testnet_live() -> dict[str, Any]:
+    """Return verified live Bittensor Finney Testnet NetUID 673 epoch & consensus receipts."""
+    if not TESTNET_LIVE_PATH.exists():
+        return {"live_available": False, "netuid": 673, "network": "finney_testnet"}
+    data = _load_json(TESTNET_LIVE_PATH)
+    if isinstance(data, dict):
+        data["live_available"] = True
+    return data
+
+
+@app.get("/api/reveal/{commit_hash}")
+def get_public_reveal(commit_hash: str) -> Any:
+    """Public read-only reveal archive for independent BLAKE2b commitment verification."""
+    if not LIVE_REVEALS_PATH.exists():
+        raise HTTPException(status_code=404, detail="Reveal archive unavailable")
+    store = _load_json(LIVE_REVEALS_PATH)
+    item = store.get(commit_hash.lower().strip())
+    if item is None:
+        raise HTTPException(status_code=404, detail="commit_hash not found")
+    return item
 
 
 @app.get("/api/receipts")

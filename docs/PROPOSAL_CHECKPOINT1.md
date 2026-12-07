@@ -3,9 +3,10 @@
 - **Hackathon:** 2026 Bittensor Global Hackathon (HackQuest) — Track 1 (*Build a Subnet*)
 - **Builder:** Mevlana Yalcin (`@mevlanayalcin`), Solo Independent Developer
 - **Repository:** `https://github.com/mevlanayalcin/cycletithe` (MIT)  
-- **Verified CI:** `https://github.com/mevlanayalcin/cycletithe/actions/runs/47551700991` (`completed / success`, 17/17 tests + deterministic WASM replay)  
-- **Live Finney Testnet Subnet:** **`NetUID 673`** (`register_subnet` `8596581-0007`, `start_call` `8596587-0006`, `add_stake` `8596609-0006`, UID 1 `burned_register` `8596626-0007`, `set_channel_commitment` `8596630-0007`, Drand timelock `set_weights` `8596688-0006`); Owner Coldkey `5DCUfYZRNmVkZtdSu8xoKGaUrnEvY2aavp2yacdBpKRJbaJi` (telemetry & hashes in `docs/TESTNET_STATUS.md`)
-- **Status Summary:** Core engine, Rust/WASM meter, 4 task suites, Fuel & Paid-Cost vs Native benchmark (`paid_cost_pearson=0.9015`, `per_task_sel=4/4`), 10-epoch adversarial simulation, offline Bittensor `11.3.8` validator/miner HTTP loop, and verification console are `reproducible locally`. Live Finney Testnet **`NetUID 673`** is `live` with verified identity, `start_call`, multi-UID registration (`UID 0` & `UID 1`), on-chain `set_channel_commitment` readback, and Drand timelocked `set_weights`; continuous multi-epoch validator loops and external kernel bounties continue in Checkpoint #2 (Dec 13–22).
+- **Live HTTPS Explorer & Reveal Verifier:** `https://cycletithe.94-237-97-125.sslip.io` (`/api/testnet`, `/api/reveal/{commit_hash}`, `/api/simulate`)  
+- **Verified CI:** `https://github.com/mevlanayalcin/cycletithe/actions/runs/47565880898` (`completed / success`, deterministic WASM replay + pytest)  
+- **Live Finney Testnet Subnet:** **`NetUID 673`** (5 active UIDs, `register_subnet` `8596581-0007`, `start_call` `8596587-0006`, 3 live `serve_axon` endpoints `8607422/8607425/8607428`, 12 compact 72B `ct1|...` channel commitments, bit-exact dual-validator consensus between `UID 0` and `UID 2` on pinned Drand round `34609506`, adversary `UID 4 = 0.0000`, live Drand timelock `set_weights` `8607497-0008` from independent validator `UID 2`; full JSON proof in `docs/testnet_live_epochs.json` and `docs/TESTNET_STATUS.md`)
+- **Status Summary:** Core engine, Rust/WASM meter, 4 task suites, Fuel & Paid-Cost vs Native benchmark (`paid_cost_pearson=0.9015`, `per_task_sel=4/4`), 10-epoch adversarial simulation, and Bittensor `11.3.8` validator/miner HTTP runtime are tested and `reproducible locally`. Live Finney Testnet **`NetUID 673`** (5 UIDs, dual-validator bit-exact consensus, live Drand timelock weights) and the public HTTPS Verification Console (`https://cycletithe.94-237-97-125.sslip.io`) are `live`. External kernel sponsor bounties remain `planned` for Checkpoint #2 (Dec 13–22) and post-hackathon rollout.
 
 ---
 
@@ -71,7 +72,7 @@ All metrics below are directly measured by `scripts/measure_correlation.py` (AMD
 | Pipeline / Milestone | Status | Evidence / Next Action |
 |---|---|---|
 | 4 reference kernel tasks (`int8_quant_dot`, `json_ndjson_scan`, `merkle_blake3_batch`, `rle_delta_codec`) | `reproducible locally` | Open Rust crates inside `tasks/` with full WASM + Zen 5 benchmark receipts |
-| Dedicated Testnet NetUID (`673`) deployment, channel commitment & Drand `set_weights` | `live` | Registered `NetUID 673` (`8596581-0007`), `UID 0` permit + `UID 1` commitment (`8596630-0007`), Drand timelocked `set_weights` (`8596688-0006`); multi-epoch daemon rollout continues in Checkpoint #2 |
+| Dedicated Testnet NetUID (`673`) 5-UID deployment, dual-validator consensus & Drand `set_weights` | `live` | 5 live UIDs (`0..4`), 3 `serve_axon` endpoints, 12x 72B commits, bit-exact `UID 0` vs `UID 2` consensus (`8607497-0008`), live HTTPS dashboard `https://cycletithe.94-237-97-125.sslip.io` |
 | External kernel maintainers (frozen holdout corpus + maintainer merge criteria) | `planned` | Zero fabricated customers or paid pilots claimed; outreach starts after Checkpoint #2 Testnet receipts go live |
 
 ---

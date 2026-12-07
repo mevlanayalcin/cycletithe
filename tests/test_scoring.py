@@ -186,3 +186,57 @@ def test_hotkey_bound_ledger_isolates_uid_reassignment() -> None:
     )
     assert w_reassigned[1] == 0.0
     assert burn == 1.0
+
+
+def test_canonicalize_kernel_preserves_string_literals_and_strips_nested_comments() -> None:
+    from cycletithe.scoring import canonicalize_kernel
+
+    src_a = b'pub fn f() -> &\'static str { /* outer /* nested */ comment */ let s = "http://keep/*this*/"; // line\n s }'
+    src_b = b'pub fn f() -> &\'static str { let s = "http://keep/*this*/"; s }'
+    src_c = b'pub fn f() -> &\'static str { let s = "http://different"; s }'
+    assert canonicalize_kernel(src_a) == canonicalize_kernel(src_b)
+    assert b"http://keep/*this*/" in canonicalize_kernel(src_a)
+    assert canonicalize_kernel(src_a) != canonicalize_kernel(src_c)
+
+
+def test_intra_epoch_champion_ratchet_blocks_tail_regression_against_earlier_advancer() -> None:
+    # UID 1 advances first with uniform 4x speedup ([250, 250, 250, 250]).
+    # UID 2 commits later with higher mean speedup ([50, 50, 50, 400]) beating ref on every sample
+    # (1000->400 is +0.916), yet regresses heavily against UID 1 on sample 4 (250->400 is -0.470 < -0.02).
+    first = MinerEvalResult(
+        uid=1,
+        hotkey="hk_1",
+        task_id="int8_quant_dot",
+        epoch=1,
+        commit_block=100,
+        commit_hash="ch_first",
+        artifact_hash="ah_first",
+        wasm_hash="wh_first",
+        parity_ok=True,
+        ref_costs=[1000, 1000, 1000, 1000],
+        cand_costs=[250, 250, 250, 250],
+        ref_fuels=[1000, 1000, 1000, 1000],
+        cand_fuels=[250, 250, 250, 250],
+    )
+    second_reg = MinerEvalResult(
+        uid=2,
+        hotkey="hk_2",
+        task_id="int8_quant_dot",
+        epoch=1,
+        commit_block=101,
+        commit_hash="ch_second",
+        artifact_hash="ah_second",
+        wasm_hash="wh_second",
+        parity_ok=True,
+        ref_costs=[1000, 1000, 1000, 1000],
+        cand_costs=[50, 50, 50, 400],
+        ref_fuels=[1000, 1000, 1000, 1000],
+        cand_fuels=[50, 50, 50, 400],
+    )
+    new_f, advs, rejs, cds = score_epoch_deltas(
+        0.0, [first, second_reg], epoch=1, task_id="int8_quant_dot", delta_floor=0.02
+    )
+    assert len(advs) == 1 and advs[0].uid == 1
+    assert any(r["uid"] == 2 and r["reason"].startswith("intra_epoch_champion_tail_regression") for r in rejs)
+    assert cds[2] == 2
+    assert math.isclose(new_f, math.log(4.0), rel_tol=1e-6)

@@ -164,12 +164,125 @@ def compute_validator_digest(validator_hotkey: str, cost_matrix: dict[str, Any])
 
 
 def canonicalize_kernel(src_bytes: bytes) -> bytes:
-    """Normalize comments and whitespace for artifact fingerprinting (display/audit only)."""
+    """Strip Rust comments outside string/char literals and normalize whitespace."""
     text = src_bytes.decode("utf-8", errors="replace")
-    text = re.sub(r"/\*.*?\*/", "", text, flags=re.S)
-    text = re.sub(r"//[^\n]*", "", text)
-    text = re.sub(r"\s+", " ", text).strip()
-    return text.encode("utf-8")
+    out: list[str] = []
+    i = 0
+    n = len(text)
+    in_str = False
+    in_char = False
+    raw_hashes: int | None = None
+    block_depth = 0
+    in_line_comment = False
+
+    while i < n:
+        ch = text[i]
+        nxt = text[i + 1] if i + 1 < n else ""
+
+        if in_line_comment:
+            if ch == "\n":
+                in_line_comment = False
+                out.append(" ")
+            i += 1
+            continue
+
+        if block_depth > 0:
+            if ch == "/" and nxt == "*":
+                block_depth += 1
+                i += 2
+            elif ch == "*" and nxt == "/":
+                block_depth -= 1
+                i += 2
+                if block_depth == 0:
+                    out.append(" ")
+            else:
+                i += 1
+            continue
+
+        if raw_hashes is not None:
+            out.append(ch)
+            if ch == '"':
+                hashes = 0
+                j = i + 1
+                while j < n and text[j] == "#" and hashes < raw_hashes:
+                    hashes += 1
+                    j += 1
+                if hashes == raw_hashes:
+                    out.append("#" * raw_hashes)
+                    i = j
+                    raw_hashes = None
+                    continue
+            i += 1
+            continue
+
+        if in_str:
+            out.append(ch)
+            if ch == "\\" and i + 1 < n:
+                out.append(text[i + 1])
+                i += 2
+                continue
+            if ch == '"':
+                in_str = False
+            i += 1
+            continue
+
+        if in_char:
+            out.append(ch)
+            if ch == "\\" and i + 1 < n:
+                out.append(text[i + 1])
+                i += 2
+                continue
+            if ch == "'":
+                in_char = False
+            i += 1
+            continue
+
+        # Raw string literal r"..." / r#"..."# / br#"..."#
+        if ch in ("r", "b") and (ch == "r" or nxt == "r"):
+            start = i
+            j = i + (2 if ch == "b" else 1)
+            hashes = 0
+            while j < n and text[j] == "#":
+                hashes += 1
+                j += 1
+            if j < n and text[j] == '"':
+                out.append(text[start : j + 1])
+                raw_hashes = hashes
+                i = j + 1
+                continue
+
+        if ch == '"':
+            in_str = True
+            out.append(ch)
+            i += 1
+            continue
+
+        # Character literal ('a' or '\n') — avoid Rust lifetime annotations ('a)
+        if ch == "'" and i + 2 < n:
+            if nxt == "\\" and i + 3 < n:
+                in_char = True
+                out.append(ch)
+                i += 1
+                continue
+            if text[i + 2] == "'" and nxt != "'":
+                out.append(text[i : i + 3])
+                i += 3
+                continue
+
+        if ch == "/" and nxt == "/":
+            in_line_comment = True
+            i += 2
+            continue
+        if ch == "/" and nxt == "*":
+            block_depth = 1
+            i += 2
+            continue
+
+        out.append(ch)
+        i += 1
+
+    collapsed = re.sub(r"\s+", " ", "".join(out)).strip()
+    return collapsed.encode("utf-8")
 
 
 def fingerprint_artifact(src_bytes: bytes) -> str:
@@ -264,11 +377,28 @@ def score_epoch_deltas(
     eligible.sort(key=lambda e: (e.commit_block, -e.mean_log_gain, e.commit_hash))
 
     running_frontier = prior_frontier
+    running_champion_costs: list[int] | None = None
     advances: list[FrontierAdvance] = []
 
     for ev in eligible:
         raw_delta = ev.mean_log_gain - running_frontier
         if raw_delta >= tick_eps:
+            if running_champion_costs is not None:
+                intra_ok, _, _, intra_reason = compute_log_gain(
+                    running_champion_costs, ev.cand_costs, delta_floor=delta_floor
+                )
+                if not intra_ok:
+                    ev.no_regression_ok = False
+                    cd[ev.uid] = cooldown_epochs
+                    rejected.append(
+                        {
+                            "uid": ev.uid,
+                            "hotkey": ev.hotkey,
+                            "task_id": task_id,
+                            "reason": f"intra_epoch_champion_{intra_reason}",
+                        }
+                    )
+                    continue
             adv = FrontierAdvance(
                 epoch=epoch,
                 task_id=task_id,
@@ -285,6 +415,7 @@ def score_epoch_deltas(
             )
             advances.append(adv)
             running_frontier = ev.mean_log_gain
+            running_champion_costs = list(ev.cand_costs)
         else:
             rejected.append({
                 "uid": ev.uid,

@@ -57,8 +57,10 @@ def inspect_wasm_binary(
     wasm_bytes: bytes,
     max_wasm_bytes: int = 262_144,
     max_data_segment_bytes: int = 32_768,
+    max_code_section_bytes: int = 196_608,
+    max_initial_memory_pages: int = 64,
 ) -> tuple[str, int]:
-    """Validate WASM header, size cap, and static Data section size (anti-lookup-table)."""
+    """Validate WASM header, total/code/data caps, and initial linear memory page ceiling."""
     if len(wasm_bytes) < 8 or wasm_bytes[:4] != b"\x00asm":
         raise MeterError("invalid_wasm_magic")
     if wasm_bytes[4:8] != b"\x01\x00\x00\x00":
@@ -68,16 +70,35 @@ def inspect_wasm_binary(
 
     pos = 8
     data_section_bytes = 0
+    code_section_bytes = 0
     while pos < len(wasm_bytes):
         sec_id = wasm_bytes[pos]
         pos += 1
         sec_len, pos = _read_uleb128(wasm_bytes, pos)
-        if pos + sec_len > len(wasm_bytes):
+        sec_end = pos + sec_len
+        if sec_end > len(wasm_bytes):
             raise MeterError("truncated_wasm_section")
-        if sec_id == 11:  # WASM Data section
+        if sec_id == 5:  # WASM Memory section
+            mpos = pos
+            mem_count, mpos = _read_uleb128(wasm_bytes, mpos)
+            for _ in range(mem_count):
+                if mpos >= sec_end:
+                    raise MeterError("truncated_wasm_memory_section")
+                flags = wasm_bytes[mpos]
+                mpos += 1
+                init_pages, mpos = _read_uleb128(wasm_bytes, mpos)
+                if init_pages > max_initial_memory_pages:
+                    raise MeterError(f"initial_memory_too_large:{init_pages}>{max_initial_memory_pages}")
+                if flags & 0x01:
+                    _, mpos = _read_uleb128(wasm_bytes, mpos)
+        elif sec_id == 10:  # WASM Code section
+            code_section_bytes += sec_len
+        elif sec_id == 11:  # WASM Data section
             data_section_bytes += sec_len
-        pos += sec_len
+        pos = sec_end
 
+    if code_section_bytes > max_code_section_bytes:
+        raise MeterError(f"code_section_too_large:{code_section_bytes}>{max_code_section_bytes}")
     if data_section_bytes > max_data_segment_bytes:
         raise MeterError(f"data_segment_too_large:{data_section_bytes}>{max_data_segment_bytes}")
 
@@ -233,6 +254,40 @@ class DeterministicWasmMeter:
             output_sha256=hashlib.sha256(out_bytes).hexdigest(),
         )
 
+    def evaluate_reference_batch(
+        self,
+        ref_wasm: bytes,
+        inputs: Iterable[bytes],
+        contract: TaskContract | None = None,
+        out_cap: int = 65_536,
+    ) -> list[WasmRunStats]:
+        """Execute and validate reference WASM once across all epoch samples for caching."""
+        fuel_cap = contract.fuel_cap if contract else 200_000_000
+        max_mem = contract.max_memory_bytes if contract else 16 * 1024 * 1024
+        max_wasm = contract.max_wasm_bytes if contract else 262_144
+        max_data = contract.max_data_segment_bytes if contract else 32_768
+        alpha = contract.alpha_memory_page if contract else 1024
+        beta = contract.beta_memory_grow if contract else 4096
+
+        ref_mod, ref_sha, _ = self.load_and_validate(
+            ref_wasm, max_wasm_bytes=max_wasm, max_data_segment_bytes=max_data
+        )
+        if contract and contract.canonical_ref_wasm_sha256 and ref_sha != contract.canonical_ref_wasm_sha256:
+            raise MeterError(f"reference_hash_mismatch:{ref_sha}!={contract.canonical_ref_wasm_sha256}")
+
+        return [
+            self.run_sample(
+                ref_mod,
+                sample,
+                out_cap=out_cap,
+                fuel_cap=fuel_cap,
+                max_memory_bytes=max_mem,
+                alpha_memory_page=alpha,
+                beta_memory_grow=beta,
+            )
+            for sample in inputs
+        ]
+
     def evaluate_candidate(
         self,
         ref_wasm: bytes,
@@ -240,6 +295,7 @@ class DeterministicWasmMeter:
         inputs: Iterable[bytes],
         contract: TaskContract | None = None,
         out_cap: int = 65_536,
+        ref_stats: list[WasmRunStats] | None = None,
     ) -> tuple[bool, list[int], list[int], list[int], list[int], int, int, str | None]:
         """Evaluate candidate WASM against reference WASM across all inputs.
 
@@ -252,9 +308,13 @@ class DeterministicWasmMeter:
         alpha = contract.alpha_memory_page if contract else 1024
         beta = contract.beta_memory_grow if contract else 4096
 
-        ref_mod, ref_sha, _ = self.load_and_validate(ref_wasm, max_wasm_bytes=max_wasm, max_data_segment_bytes=max_data)
-        if contract and contract.canonical_ref_wasm_sha256 and ref_sha != contract.canonical_ref_wasm_sha256:
-            raise MeterError(f"reference_hash_mismatch:{ref_sha}!={contract.canonical_ref_wasm_sha256}")
+        inputs_list = list(inputs)
+        if ref_stats is None:
+            ref_stats = self.evaluate_reference_batch(
+                ref_wasm, inputs_list, contract=contract, out_cap=out_cap
+            )
+        elif len(ref_stats) != len(inputs_list):
+            raise MeterError(f"ref_stats_length_mismatch:{len(ref_stats)}!={len(inputs_list)}")
 
         try:
             cand_mod, _, _ = self.load_and_validate(cand_wasm, max_wasm_bytes=max_wasm, max_data_segment_bytes=max_data)
@@ -268,16 +328,7 @@ class DeterministicWasmMeter:
         max_peak_pages = 0
         total_grows = 0
 
-        for sample in inputs:
-            r_stat = self.run_sample(
-                ref_mod,
-                sample,
-                out_cap=out_cap,
-                fuel_cap=fuel_cap,
-                max_memory_bytes=max_mem,
-                alpha_memory_page=alpha,
-                beta_memory_grow=beta,
-            )
+        for sample, r_stat in zip(inputs_list, ref_stats):
             try:
                 c_stat = self.run_sample(
                     cand_mod,

@@ -39,3 +39,11 @@ def test_simulate_sybil_invariance_and_stagnation_burn() -> None:
 
     burns = [pt["w_burn"] for pt in d50["burn_curve"]]
     assert all(burns[i] > burns[i - 1] for i in range(1, len(burns)))
+
+
+def test_testnet_endpoint_returns_netuid_673_metadata() -> None:
+    r = client.get("/api/testnet")
+    assert r.status_code == 200
+    body = r.json()
+    assert body["netuid"] == 673
+    assert "live_available" in body

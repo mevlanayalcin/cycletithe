@@ -47,6 +47,7 @@ class CycleTitheValidator:
         burn_uid: int = 0,
         tasks_root: Path | None = None,
         cache_dir: Path | str | None = None,
+        local_axon_host_map: dict[str, str] | None = None,
     ) -> None:
         self.chain = chain
         self.wallet = wallet
@@ -60,6 +61,7 @@ class CycleTitheValidator:
         self.delta_floor = float(delta_floor)
         self.cooldown_epochs = int(cooldown_epochs)
         self.burn_uid = int(burn_uid)
+        self.local_axon_host_map = dict(local_axon_host_map or {})
         self.cache_dir = (
             Path(cache_dir)
             if cache_dir is not None
@@ -212,10 +214,23 @@ class CycleTitheValidator:
             hashes[tid] = actual_sha
         return hashes
 
-    def _fetch_reveal_http(self, commit: CommitPayload) -> RevealPayload | None:
-        if not commit.endpoint_url:
+    def _resolve_reveal_url(self, endpoint_url: str, commit_hash: str) -> str:
+        base = endpoint_url.rstrip("/")
+        for pub_host, local_host in self.local_axon_host_map.items():
+            if f"://{pub_host}:" in base or base.endswith(f"://{pub_host}"):
+                base = base.replace(f"://{pub_host}", f"://{local_host}", 1)
+                break
+        return f"{base}/reveal/{commit_hash}"
+
+    def _fetch_reveal_http(
+        self,
+        commit: CommitPayload,
+        axon_endpoints: dict[str, str] | None = None,
+    ) -> RevealPayload | None:
+        endpoint = commit.endpoint_url or (axon_endpoints or {}).get(commit.hotkey, "")
+        if not endpoint:
             return None
-        url = f"{commit.endpoint_url.rstrip('/')}/reveal/{commit.commit_hash}"
+        url = self._resolve_reveal_url(endpoint, commit.commit_hash)
         try:
             resp = httpx.get(url, timeout=5.0)
             if resp.status_code != 200:
@@ -232,17 +247,38 @@ class CycleTitheValidator:
         reveal_fetcher: Callable[[CommitPayload], RevealPayload | None] | None = None,
         active_uids: list[int] | None = None,
         active_hotkeys: dict[int, str] | None = None,
+        axon_endpoints: dict[str, str] | None = None,
         commit_deadline_block: int | None = None,
+        pinned_drand_round: int | None = None,
         dry_run: bool = True,
     ) -> dict[str, Any]:
         """Execute 6-phase deterministic CycleTithe epoch and persist SQLite records."""
         if not self.ref_wasm:
             self.startup_check()
 
+        if (active_uids is None or active_hotkeys is None) and not self.chain.offline:
+            meta = self.chain.read_metagraph()
+            if active_uids is None:
+                active_uids = meta["active_uids"]
+            if active_hotkeys is None:
+                active_hotkeys = meta["active_hotkeys"]
+            if axon_endpoints is None:
+                axon_endpoints = meta["axon_endpoints"]
+
         hk_to_uid = {hk: u for u, hk in (active_hotkeys or {}).items()}
-        all_commits = self.chain.read_commitments(hotkeys_to_uids=hk_to_uid or None)
+        all_commits = self.chain.read_commitments(
+            hotkeys_to_uids=hk_to_uid or None,
+            axon_endpoints=axon_endpoints,
+        )
         commits = [c for c in all_commits if c.epoch == epoch]
-        beacon = drand_beacon or fetch_drand_beacon(offline=self.chain.offline, epoch_hint=epoch)
+        target_round = pinned_drand_round
+        if drand_beacon is None and target_round is None and commit_deadline_block is not None and not self.chain.offline:
+            target_round = self.chain.pin_drand_round_for_block(commit_deadline_block)
+        beacon = drand_beacon or fetch_drand_beacon(
+            offline=self.chain.offline,
+            epoch_hint=epoch,
+            target_round=target_round,
+        )
         sig_hex = str(beacon["signature"])
 
         uid_set = set(active_uids or [])
@@ -254,6 +290,7 @@ class CycleTitheValidator:
         evals_by_task: dict[str, list[MinerEvalResult]] = {tid: [] for tid in self.tasks}
         eval_wasm_map: dict[tuple[str, str], bytes] = {}
         inputs_by_task: dict[str, list[bytes]] = {}
+        ref_stats_by_task: dict[str, list[Any]] = {}
         champ_costs_by_task: dict[str, list[int] | None] = {tid: None for tid in self.tasks}
         cost_matrix: dict[str, Any] = {tid: {} for tid in self.tasks}
         eval_rows: list[dict[str, Any]] = []
@@ -263,15 +300,24 @@ class CycleTitheValidator:
             self.cooldowns[tid] = {u: c - 1 for u, c in self.cooldowns[tid].items() if c > 1}
             seed = derive_epoch_seed(sig_hex, tid)
             inputs_by_task[tid] = tspec.generate_inputs(seed, 12)
+            ref_stats_by_task[tid] = self.meter.evaluate_reference_batch(
+                self.ref_wasm[tid], inputs_by_task[tid], contract=tspec.contract
+            )
             champ = self.champion_wasm.get(tid, self.ref_wasm[tid])
             if champ != self.ref_wasm[tid]:
                 ch_ok, ch_rc, ch_cc, _, _, _, _, ch_err = self.meter.evaluate_candidate(
-                    self.ref_wasm[tid], champ, inputs_by_task[tid], contract=tspec.contract
+                    self.ref_wasm[tid],
+                    champ,
+                    inputs_by_task[tid],
+                    contract=tspec.contract,
+                    ref_stats=ref_stats_by_task[tid],
                 )
                 if ch_ok and ch_err is None:
-                    _, ch_mg, _, _ = compute_log_gain(ch_rc, ch_cc, delta_floor=self.delta_floor)
-                    self.prior_frontiers[tid] = ch_mg
+                    # Always preserve champion costs for the dual tail gate whenever parity passes,
+                    # and floor effective frontier at 0.0 so no miner farms negative-baseline deltas.
                     champ_costs_by_task[tid] = list(ch_cc)
+                    _, ch_mg, _, _ = compute_log_gain(ch_rc, ch_cc, delta_floor=self.delta_floor)
+                    self.prior_frontiers[tid] = max(0.0, ch_mg)
 
         for c in commits:
             if c.task_id not in self.tasks:
@@ -297,7 +343,7 @@ class CycleTitheValidator:
             elif reveal_fetcher is not None:
                 rev = reveal_fetcher(c)
             else:
-                rev = self._fetch_reveal_http(c)
+                rev = self._fetch_reveal_http(c, axon_endpoints=axon_endpoints)
 
             if rev is None:
                 self.cooldowns[c.task_id][c.uid] = self.cooldown_epochs
@@ -322,7 +368,11 @@ class CycleTitheValidator:
             wasm_sha = hashlib.sha256(cand_wasm).hexdigest()
             art_sha = fingerprint_artifact(patch_bytes)
             ok, ref_c, cand_c, ref_f, cand_f, peak_p, grows, err = self.meter.evaluate_candidate(
-                self.ref_wasm[c.task_id], cand_wasm, inputs, contract=tspec.contract
+                self.ref_wasm[c.task_id],
+                cand_wasm,
+                inputs,
+                contract=tspec.contract,
+                ref_stats=ref_stats_by_task[c.task_id],
             )
             no_reg = False
             mean_g = 0.0
@@ -401,8 +451,11 @@ class CycleTitheValidator:
             if advs:
                 self.champion_wasm[tid] = eval_wasm_map[(tid, advs[-1].commit_hash)]
             epoch_advances.extend(advs)
-            self.history_advances.extend(advs)
             epoch_rejections.extend(rej)
+
+        # Keep history_advances strictly idempotent per epoch (no double-credit on re-run)
+        self.history_advances = [a for a in self.history_advances if a.epoch != epoch]
+        self.history_advances.extend(epoch_advances)
 
         task_weights = {tid: t.bounty_weight for tid, t in self.tasks.items()}
         _, weights, w_burn = update_ledger_and_weights(
@@ -437,8 +490,10 @@ class CycleTitheValidator:
         ]
         summary = {
             "epoch": epoch,
+            "validator_hotkey": self.validator_hotkey,
             "drand": beacon,
             "audit_digest": audit_digest,
+            "cost_matrix": cost_matrix,
             "w_burn": round(w_burn, 6),
             "weights": {str(u): round(weights[u], 6) for u in sorted_uids},
             "advances": adv_dicts,
@@ -453,6 +508,9 @@ class CycleTitheValidator:
     def _persist_epoch(self, summary: dict[str, Any]) -> None:
         epoch = int(summary["epoch"])
         with sqlite3.connect(self.db_path) as conn:
+            conn.execute("DELETE FROM evaluations WHERE epoch = ?", (epoch,))
+            conn.execute("DELETE FROM advances WHERE epoch = ?", (epoch,))
+            conn.execute("DELETE FROM weights_history WHERE epoch = ?", (epoch,))
             conn.execute(
                 """
                 INSERT OR REPLACE INTO epochs (epoch, drand_round, drand_sig, audit_digest, w_burn, receipt_json, created_at)
@@ -538,28 +596,91 @@ class CycleTitheValidator:
 def main() -> None:
     parser = argparse.ArgumentParser(description="CycleTithe Validator Runner")
     parser.add_argument("--network", default="test")
-    parser.add_argument("--netuid", type=int, default=1)
+    parser.add_argument("--netuid", type=int, default=673)
     parser.add_argument("--offline", action="store_true")
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--epochs", type=int, default=1)
+    parser.add_argument("--start-epoch", type=int, default=1)
+    parser.add_argument("--drand-round", type=int, default=None)
+    parser.add_argument("--commit-deadline-block", type=int, default=None)
     parser.add_argument("--wallet-name", default=None)
     parser.add_argument("--wallet-hotkey", default="default")
+    parser.add_argument("--wallet-path", default="/home/dell/.bittensor/wallets")
+    parser.add_argument("--local-axon-ip", default=None, help="Public IP to rewrite to 127.0.0.1 for local hairpin")
     parser.add_argument("--db-path", default="/tmp/cycletithe_validator.db")
+    parser.add_argument("--export-live-json", default=None)
+    parser.add_argument("--daemon", action="store_true")
+    parser.add_argument("--interval-sec", type=int, default=1300)
     args = parser.parse_args()
 
     wallet = None
     if args.wallet_name and not args.offline:
         import bittensor as bt
 
-        wallet = bt.Wallet(name=args.wallet_name, hotkey=args.wallet_hotkey)
+        wallet = bt.Wallet(name=args.wallet_name, hotkey=args.wallet_hotkey, path=args.wallet_path)
 
+    host_map = {args.local_axon_ip: "127.0.0.1"} if args.local_axon_ip else None
     chain = CycleTitheChainClient(network=args.network, netuid=args.netuid, offline=args.offline)
-    val = CycleTitheValidator(chain=chain, wallet=wallet, db_path=args.db_path)
+    val = CycleTitheValidator(chain=chain, wallet=wallet, db_path=args.db_path, local_axon_host_map=host_map)
     hashes = val.startup_check()
-    print(f"Reference self-check passed ({len(hashes)} tasks): {hashes}")
-    for ep in range(1, args.epochs + 1):
-        res = val.run_epoch(epoch=ep, dry_run=args.dry_run or args.offline)
-        print(json.dumps({"epoch": ep, "w_burn": res["w_burn"], "advances": len(res["advances"]), "audit_digest": res["audit_digest"]}))
+    print(f"Reference self-check passed ({len(hashes)} tasks): {hashes}", flush=True)
+
+    if args.daemon:
+        ep = int(args.start_epoch)
+        while True:
+            try:
+                cur_blk = chain.current_block()
+                res = val.run_epoch(
+                    epoch=ep,
+                    commit_deadline_block=cur_blk,
+                    dry_run=args.dry_run or args.offline,
+                )
+                print(
+                    json.dumps(
+                        {
+                            "epoch": ep,
+                            "block": cur_blk,
+                            "w_burn": res["w_burn"],
+                            "advances": len(res["advances"]),
+                            "weights": res["weights"],
+                            "submit": res["submit_result"].get("extrinsic_id"),
+                            "audit_digest": res["audit_digest"],
+                        }
+                    ),
+                    flush=True,
+                )
+                if args.export_live_json:
+                    Path(args.export_live_json).write_text(json.dumps(res, indent=2), encoding="utf-8")
+                ep += 1
+            except Exception as exc:
+                print(f"[daemon-error] epoch={ep} {exc!r}", flush=True)
+            time.sleep(max(30, int(args.interval_sec)))
+    else:
+        last_res: dict[str, Any] = {}
+        for i in range(args.epochs):
+            ep = args.start_epoch + i
+            res = val.run_epoch(
+                epoch=ep,
+                commit_deadline_block=args.commit_deadline_block,
+                pinned_drand_round=args.drand_round,
+                dry_run=args.dry_run or args.offline,
+            )
+            last_res = res
+            print(
+                json.dumps(
+                    {
+                        "epoch": ep,
+                        "w_burn": res["w_burn"],
+                        "advances": len(res["advances"]),
+                        "weights": res["weights"],
+                        "submit": res["submit_result"].get("extrinsic_id"),
+                        "audit_digest": res["audit_digest"],
+                    }
+                ),
+                flush=True,
+            )
+        if args.export_live_json and last_res:
+            Path(args.export_live_json).write_text(json.dumps(last_res, indent=2), encoding="utf-8")
     chain.close()
 
 
