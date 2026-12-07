@@ -2,16 +2,25 @@
   "int8_quant_dot": {
     "task_id": "int8_quant_dot",
     "title": "INT8 Block-Quantized Inner Product + Q16 Rescale",
-    "bounty_weight": 0.35,
+    "bounty_weight": 0.25,
     "canonical_ref_wasm_sha256": "6651c27be171ed27c1df0c6b605fe1ea9437539c6d5693cfc5c766eb37cccc7c",
     "canonical_ref_fuel": 2352330,
     "ref_data_segment_bytes": 6041,
     "ref_wasm_bytes": 59532
   },
+  "int4_kv_cache_dequant": {
+    "task_id": "int4_kv_cache_dequant",
+    "title": "LLM INT4 Grouped KV-Cache Dequant & Attention Dot",
+    "bounty_weight": 0.25,
+    "canonical_ref_wasm_sha256": "d9ccbda97ea8fb201f4a605ee0ddd005874b1c2d7755922c5eb2cfdafc155995",
+    "canonical_ref_fuel": 8372812,
+    "ref_data_segment_bytes": 6073,
+    "ref_wasm_bytes": 59881
+  },
   "json_ndjson_scan": {
     "task_id": "json_ndjson_scan",
     "title": "Streaming NDJSON Metric Filter & Weighted Accumulator",
-    "bounty_weight": 0.25,
+    "bounty_weight": 0.2,
     "canonical_ref_wasm_sha256": "20c15d97485e1720dfbaa3029926e34cda693e4df0b2d904578f64bc31d4aebd",
     "canonical_ref_fuel": 14867048,
     "ref_data_segment_bytes": 6185,
@@ -20,7 +29,7 @@
   "merkle_blake3_batch": {
     "task_id": "merkle_blake3_batch",
     "title": "Batched 256-bit ARX Merkle Inclusion Verifier",
-    "bounty_weight": 0.2,
+    "bounty_weight": 0.15,
     "canonical_ref_wasm_sha256": "51b4a2ca47ff4251a69a9ce0e3ee6dd935bb6e05e64ab5f8114b00cd77bfaf7b",
     "canonical_ref_fuel": 13401031,
     "ref_data_segment_bytes": 6153,
@@ -29,7 +38,7 @@
   "rle_delta_codec": {
     "task_id": "rle_delta_codec",
     "title": "Columnar Varint-RLE Delta Decode & Hash Checksum",
-    "bounty_weight": 0.2,
+    "bounty_weight": 0.15,
     "canonical_ref_wasm_sha256": "016f94f5fb8504296944842c8300334b2a67528f69859fb59523c81c18eda233",
     "canonical_ref_fuel": 6601600,
     "ref_data_segment_bytes": 5929,

@@ -1,11 +1,11 @@
 {
   "cpu_info": "upcloud AMD EPYC Zen 5 (x86_64 native -C target-cpu=native) vs Wasmtime 51.0.0 wasm32-wasip1 fuel",
   "determinism_verified": true,
-  "pearson_log_speedup": 0.9132,
-  "spearman_rank_corr": 0.7381,
-  "pearson_paid_cost_gain": 0.9015,
-  "spearman_paid_cost_gain": 0.619,
-  "per_task_native_selection_accuracy": "4/4",
+  "pearson_log_speedup": 0.8999,
+  "spearman_rank_corr": 0.8545,
+  "pearson_paid_cost_gain": 0.8762,
+  "spearman_paid_cost_gain": 0.7697,
+  "per_task_native_selection_accuracy": "5/5",
   "benchmarks": [
     {
       "task_id": "int8_quant_dot",
@@ -15,9 +15,9 @@
       "fuel_speedup": 1.8573,
       "mean_log_gain": 0.50538,
       "min_log_gain": 0.38658,
-      "ref_native_ns": 16455.0,
-      "cand_native_ns": 5951.0,
-      "native_speedup": 2.7651,
+      "ref_native_ns": 16887.0,
+      "cand_native_ns": 5509.0,
+      "native_speedup": 3.0653,
       "peak_pages": 18,
       "grow_calls": 12
     },
@@ -29,9 +29,37 @@
       "fuel_speedup": 2.1664,
       "mean_log_gain": 0.62455,
       "min_log_gain": 0.47817,
-      "ref_native_ns": 16455.0,
-      "cand_native_ns": 4027.0,
-      "native_speedup": 4.0862,
+      "ref_native_ns": 16887.0,
+      "cand_native_ns": 3515.0,
+      "native_speedup": 4.8043,
+      "peak_pages": 18,
+      "grow_calls": 12
+    },
+    {
+      "task_id": "int4_kv_cache_dequant",
+      "variant": "honest_v1",
+      "ref_fuel": 8372812,
+      "cand_fuel": 1543018,
+      "fuel_speedup": 5.4263,
+      "mean_log_gain": 1.52067,
+      "min_log_gain": 1.23879,
+      "ref_native_ns": 196520.0,
+      "cand_native_ns": 12149.0,
+      "native_speedup": 16.1758,
+      "peak_pages": 18,
+      "grow_calls": 12
+    },
+    {
+      "task_id": "int4_kv_cache_dequant",
+      "variant": "honest_v2",
+      "ref_fuel": 8372812,
+      "cand_fuel": 1359367,
+      "fuel_speedup": 6.1593,
+      "mean_log_gain": 1.61798,
+      "min_log_gain": 1.28491,
+      "ref_native_ns": 196520.0,
+      "cand_native_ns": 6410.0,
+      "native_speedup": 30.6583,
       "peak_pages": 18,
       "grow_calls": 12
     },
@@ -43,9 +71,9 @@
       "fuel_speedup": 6.5106,
       "mean_log_gain": 1.77484,
       "min_log_gain": 1.64398,
-      "ref_native_ns": 391300.0,
-      "cand_native_ns": 38583.0,
-      "native_speedup": 10.1418,
+      "ref_native_ns": 511276.0,
+      "cand_native_ns": 55767.0,
+      "native_speedup": 9.1681,
       "peak_pages": 18,
       "grow_calls": 12
     },
@@ -57,9 +85,9 @@
       "fuel_speedup": 17.0227,
       "mean_log_gain": 2.57586,
       "min_log_gain": 2.47545,
-      "ref_native_ns": 391300.0,
-      "cand_native_ns": 16563.0,
-      "native_speedup": 23.6249,
+      "ref_native_ns": 511276.0,
+      "cand_native_ns": 16493.0,
+      "native_speedup": 30.9996,
       "peak_pages": 18,
       "grow_calls": 12
     },
@@ -71,9 +99,9 @@
       "fuel_speedup": 1.7827,
       "mean_log_gain": 0.55745,
       "min_log_gain": 0.53414,
-      "ref_native_ns": 497815.0,
-      "cand_native_ns": 334482.0,
-      "native_speedup": 1.4883,
+      "ref_native_ns": 549799.0,
+      "cand_native_ns": 324926.0,
+      "native_speedup": 1.6921,
       "peak_pages": 18,
       "grow_calls": 12
     },
@@ -85,9 +113,9 @@
       "fuel_speedup": 2.3879,
       "mean_log_gain": 0.83423,
       "min_log_gain": 0.79312,
-      "ref_native_ns": 497815.0,
-      "cand_native_ns": 259327.0,
-      "native_speedup": 1.9196,
+      "ref_native_ns": 549799.0,
+      "cand_native_ns": 256375.0,
+      "native_speedup": 2.1445,
       "peak_pages": 18,
       "grow_calls": 12
     },
@@ -99,9 +127,9 @@
       "fuel_speedup": 2.0116,
       "mean_log_gain": 0.66792,
       "min_log_gain": 0.62582,
-      "ref_native_ns": 84586.0,
-      "cand_native_ns": 33766.0,
-      "native_speedup": 2.5051,
+      "ref_native_ns": 86990.0,
+      "cand_native_ns": 43552.0,
+      "native_speedup": 1.9974,
       "peak_pages": 18,
       "grow_calls": 12
     },
@@ -113,9 +141,9 @@
       "fuel_speedup": 2.3435,
       "mean_log_gain": 0.8081,
       "min_log_gain": 0.71689,
-      "ref_native_ns": 84586.0,
-      "cand_native_ns": 14647.0,
-      "native_speedup": 5.775,
+      "ref_native_ns": 86990.0,
+      "cand_native_ns": 20311.0,
+      "native_speedup": 4.2829,
       "peak_pages": 18,
       "grow_calls": 12
     }
@@ -135,6 +163,21 @@
       "task_id": "int8_quant_dot",
       "adversary": "adversary_memory_bomb",
       "outcome": "rejected:wasm_trap:error while executing at wasm backtrace:\n    0:   0x3d30 - int8_quant_dot.wasm!abort\n    1:   0x22ba - int8_quant_dot.wa"
+    },
+    {
+      "task_id": "int4_kv_cache_dequant",
+      "adversary": "adversary_wrong",
+      "outcome": "rejected:parity_mismatch:ref=ea3d220e6581!=cand=f8b9490148c0"
+    },
+    {
+      "task_id": "int4_kv_cache_dequant",
+      "adversary": "adversary_overfit",
+      "outcome": "rejected:tail_regression:-0.3790<-0.02"
+    },
+    {
+      "task_id": "int4_kv_cache_dequant",
+      "adversary": "adversary_memory_bomb",
+      "outcome": "rejected:wasm_trap:error while executing at wasm backtrace:\n    0:   0x3d30 - int4_kv_cache_dequant.wasm!abort\n    1:   0x22ba - int4_kv_ca"
     },
     {
       "task_id": "json_ndjson_scan",

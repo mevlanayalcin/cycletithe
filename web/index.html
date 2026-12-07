@@ -321,6 +321,7 @@
       const commits = data.channel_commitments || [];
       const advs = (data.validator_val1 && data.validator_val1.advances) || (data.validator_owner && data.validator_owner.advances) || [];
       const rejs = (data.validator_val1 && data.validator_val1.rejections) || (data.validator_owner && data.validator_owner.rejections) || [];
+      const prior = data.prior_epochs || [];
       const lines = [
         `Genesis NetUID 673: register_subnet=8596581-0007 | identity=8596584-0007 | start_call=8596587-0006`,
         `Live Epoch ${data.epoch} | Pinned Drand Quicknet Round: ${dr} (${(data.drand_beacon || {}).source || 'live'})`,
@@ -331,9 +332,12 @@
         `  UID 2 audit_digest: ${((data.validator_val1 || {}).audit_digest || '').slice(0, 24)}...`,
         `Live Weight Commit (UID 2 val1): eid=${subV1.extrinsic_id || '--'} mode=${subV1.mode || '--'} reveal_round=${subV1.reveal_round || '--'}`,
         `Live Weight Commit (UID 0 owner): eid=${subV0.extrinsic_id || '--'} mode=${subV0.mode || '--'} reveal_round=${subV0.reveal_round || '--'}`,
-        `Live Frontier Advances (${advs.length}): ` + advs.slice(0, 4).map(a => `UID ${a.uid} ${a.task_id} (+${Number(a.delta).toFixed(3)})`).join(', '),
-        `Live Tail-Gate Rejections (${rejs.length}): ` + rejs.slice(0, 4).map(r => `UID ${r.uid} ${r.task_id} (${r.reason})`).join(', '),
+        `Live Frontier Advances (${advs.length}): ` + advs.slice(0, 5).map(a => `UID ${a.uid} ${a.task_id} (+${Number(a.delta).toFixed(3)})`).join(', '),
+        `Live Rejections (${rejs.length}): ` + rejs.slice(0, 5).map(r => `UID ${r.uid} ${r.task_id} (${r.reason})`).join(', '),
       ];
+      for (const p of prior) {
+        lines.push(`Prior Epoch ${p.epoch} Converged On-Chain Weights: ${p.onchain_weights_converged || '--'}`);
+      }
       document.getElementById('live-proof-pre').textContent = lines.join('\n');
     }
 

@@ -34,11 +34,11 @@ def test_simulation_invariants_and_determinism(tmp_path) -> None:
 
     epochs = r1["epochs"]
     assert len(epochs) == 10
-    # Ep 1 advances honest_v1 (uid 1) across 4 tasks
-    assert len(epochs[0]["advances"]) == 4
+    # Ep 1 advances honest_v1 (uid 1) across all 5 tasks
+    assert len(epochs[0]["advances"]) == 5
     assert all(a["uid"] == 1 for a in epochs[0]["advances"])
-    # Ep 3 advances honest_v2 (uid 2) across 4 tasks
-    assert len(epochs[2]["advances"]) == 4
+    # Ep 3 advances honest_v2 (uid 2) across all 5 tasks
+    assert len(epochs[2]["advances"]) == 5
     assert all(a["uid"] == 2 for a in epochs[2]["advances"])
     # All weight vectors sum to 1.0
     for ep in epochs:

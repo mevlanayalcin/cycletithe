@@ -488,6 +488,15 @@ class CycleTitheValidator:
             }
             for a in epoch_advances
         ]
+        # Deterministic largest-remainder rounding to 6 decimals so exported simplex sums to 1.000000
+        scaled_w = {u: max(0.0, float(weights[u])) * 1_000_000.0 for u in sorted_uids}
+        floor_w = {u: int(scaled_w[u]) for u in sorted_uids}
+        rem_units = 1_000_000 - sum(floor_w.values())
+        if rem_units > 0:
+            for u in sorted(sorted_uids, key=lambda k: (-(scaled_w[k] - floor_w[k]), k))[:rem_units]:
+                floor_w[u] += 1
+        rounded_weights = {str(u): round(floor_w[u] / 1_000_000.0, 6) for u in sorted_uids}
+
         summary = {
             "epoch": epoch,
             "validator_hotkey": self.validator_hotkey,
@@ -495,7 +504,7 @@ class CycleTitheValidator:
             "audit_digest": audit_digest,
             "cost_matrix": cost_matrix,
             "w_burn": round(w_burn, 6),
-            "weights": {str(u): round(weights[u], 6) for u in sorted_uids},
+            "weights": rounded_weights,
             "advances": adv_dicts,
             "rejections": epoch_rejections,
             "evaluations": eval_rows,

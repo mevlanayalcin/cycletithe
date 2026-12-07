@@ -23,7 +23,7 @@ from typing import Any
 import bittensor as bt
 import uvicorn
 
-from cycletithe.subnet.chain import CycleTitheChainClient
+from cycletithe.subnet.chain import TASK_CHANNELS, CycleTitheChainClient
 from cycletithe.subnet.miner import CycleTitheMiner
 from cycletithe.subnet.validator import CycleTitheValidator
 
@@ -129,7 +129,7 @@ def main() -> None:
                 "channel_commitment",
                 netuid=args.netuid,
                 mechid=0,
-                channel={"int8_quant_dot": 0, "json_ndjson_scan": 1, "merkle_blake3_batch": 2, "rle_delta_codec": 3}[tid],
+                channel=TASK_CHANNELS[tid],
                 hotkey_ss58=wallet.hotkey.ss58_address,
             )
             rb_data = getattr(readback, "data", None) if readback is not None else None
@@ -152,7 +152,15 @@ def main() -> None:
                 flush=True,
             )
 
-    (STATE_DIR / "live_reveals.json").write_text(json.dumps(reveal_archive, indent=2), encoding="utf-8")
+    reveals_file = STATE_DIR / "live_reveals.json"
+    if reveals_file.exists():
+        try:
+            existing_reveals = json.loads(reveals_file.read_text(encoding="utf-8"))
+            if isinstance(existing_reveals, dict):
+                reveal_archive = {**existing_reveals, **reveal_archive}
+        except Exception:
+            pass
+    reveals_file.write_text(json.dumps(reveal_archive, indent=2), encoding="utf-8")
 
     # 3. Lock commit_deadline_block & deterministic block-pinned Drand Quicknet round
     deadline_block = chain.current_block()
@@ -286,6 +294,32 @@ def main() -> None:
 
     export_path = Path(args.export_json)
     export_path.parent.mkdir(parents=True, exist_ok=True)
+    # Preserve prior live epochs history when exporting Epoch > 1
+    prior_history: list[dict[str, Any]] = []
+    if export_path.exists():
+        try:
+            prev = json.loads(export_path.read_text(encoding="utf-8"))
+            if isinstance(prev, dict):
+                prior_history = list(prev.get("prior_epochs", []))
+                if prev.get("epoch") and int(prev["epoch"]) < int(args.epoch):
+                    prev_summary = {
+                        "epoch": prev.get("epoch"),
+                        "block": prev.get("block"),
+                        "commit_deadline_block": prev.get("commit_deadline_block"),
+                        "drand_beacon": prev.get("drand_beacon"),
+                        "dual_validator_consensus": prev.get("dual_validator_consensus"),
+                        "onchain_weights_converged": str(onchain_weights),
+                        "owner_submit": prev.get("validator_owner", {}).get("submit_result"),
+                        "val1_submit": prev.get("validator_val1", {}).get("submit_result"),
+                        "weights": prev.get("validator_owner", {}).get("weights"),
+                        "advances_count": len(prev.get("validator_owner", {}).get("advances", [])),
+                        "rejections_count": len(prev.get("validator_owner", {}).get("rejections", [])),
+                    }
+                    prior_history.append(prev_summary)
+        except Exception:
+            pass
+    if prior_history:
+        export_payload["prior_epochs"] = prior_history
     export_path.write_text(json.dumps(export_payload, indent=2, default=str), encoding="utf-8")
     print(f"EXPORTED {export_path}", flush=True)
 

@@ -23,6 +23,7 @@ TASK_CHANNELS: dict[str, int] = {
     "json_ndjson_scan": 1,
     "merkle_blake3_batch": 2,
     "rle_delta_codec": 3,
+    "int4_kv_cache_dequant": 4,
 }
 CHANNEL_TASKS: dict[int, str] = {v: k for k, v in TASK_CHANNELS.items()}
 

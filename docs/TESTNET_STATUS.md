@@ -31,9 +31,27 @@ Executed end-to-end with the production `cycletithe.subnet.{miner,chain,validato
   - **4 live dual-tail-gate rejections** on adversary `UID 4` (`tail_regression` -> weight **`0.000000`**)
   - **Exact Consensus Weight Vector:** `UID 0 (burn) = 0.399537`, `UID 1 (honest_v1) = 0.433781`, `UID 2 (val1) = 0.000000`, `UID 3 (honest_v2) = 0.166682`, `UID 4 (overfitter) = 0.000000`
   - **Live Drand-Timelocked `set_weights` by Independent Validator `UID 2` (`cycletithe_val1`):** Extrinsic `8607497-0008` (`block_hash`: `0xaaa1e73594c357fd341da385ff08a1483b670ce33ba9fcc0a11969ca8ce7ab69`, `reveal_round = 34610814`) — **verified auto-revealed on-chain** at block `8607963` as `{0: 0.399535, 1: 0.433783, 3: 0.166682}` (`UID 4` adversary = `0.000000`)
-  - **Live Matching Drand-Timelocked `set_weights` by Owner Validator `UID 0` (`cycletithe_owner`):** Extrinsic `8607974-0006` (`block_hash`: `0x152bdf65d77c238144fd446cdf6479704818c12d09ea618af6b7964aadf4aa3b`, `reveal_round = 34612253`) — bit-exact consensus vector matching `UID 2` (supersedes pre-fix burn commit `8607468-0005`)
+  - **Live Matching Drand-Timelocked `set_weights` by Owner Validator `UID 0` (`cycletithe_owner`):** Extrinsic `8607974-0006` (`block_hash`: `0x152bdf65d77c238144fd446cdf6479704818c12d09ea618af6b7964aadf4aa3b`, `reveal_round = 34612253`) — **verified auto-revealed on-chain** at block `8608373` as `{0: 0.39953533936112473, 1: 0.43378254941156225, 3: 0.16668211122731305}` — **17-decimal bit-exact convergence with `UID 2`**, triggering live Yuma Consensus dividends on `UID 2` (`dividends = 82`, `emission = 186,644,466` rao).
 
-## 3. Dedicated Testnet Wallets (Public SS58 Only — stored outside repository at `~/.bittensor/wallets/`)
+## 3. Live Multi-Epoch Execution: Epoch 2 with 5th LLM INT4 KV-Cache Task (`Blocks 8608448..8608508`)
+Demonstrates live SQLite ledger hydration across restart, `0.97` exponential decay, standing-champion ratchet, persisted adversary cooldowns, and onboarding of the 5th LLM inference task (`int4_kv_cache_dequant`, Channel `4`):
+
+- **Live `serve_axon` Refresh:** `UID 1` (`8608448-0005`), `UID 3` (`8608451-0005`), `UID 4` (`8608454-0006`)
+- **15 Live Compact On-Chain Channel Commitments (`72 bytes <= 128B` Substrate `Raw` cap across Channels `0..4`):**
+  - `UID 1` (`honest_v1`, channels `4, 0..3`): blocks `8608457`, `8608460`, `8608463`, `8608466`, `8608469`
+  - `UID 3` (`honest_v2`, channels `4, 0..3`): blocks `8608472`, `8608475`, `8608478`, `8608481`, `8608484`
+  - `UID 4` (`overfitter`, channels `4, 0..3`): blocks `8608487`, `8608490`, `8608493`, `8608496`, `8608499`
+- **Block-Pinned Drand Quicknet Beacon (`commit_deadline_block = 8608501`):**
+  - Round `34613646` (`source = drand_quicknet_pinned`, signature `b8b2aa9f89c140c3e1d12bf70ac7df6c6befc81be4abf6306afda0dfe4ba413026a8ccb20199f7d0305da518e999f012`)
+- **Independent Dual-Validator Consensus (`UID 0` vs `UID 2` — BOTH Submitted in Same Reveal Round `34613693`):**
+  - `cost_matrix_identical = true`, `weights_identical = true`, `advances_identical = true`, `w_burn_identical = true`
+  - **2 live LLM INT4 KV-Cache advances** (`int4_kv_cache_dequant` Ch.4: `UID 1` `+1.531841`, `UID 3` algebraic zero-point hoisting incremental `+0.096812` -> `1.62865`)
+  - **13 live rejections proving stagnation & adversary defense:** `UID 4` rejected by `tail_regression:-0.3775<-0.02` on Ch.4 and persisted `cooldown_active` on Ch.0..3 -> weight **`0.000000`**; `UID 1` rejected x4 by `champion_tail_regression` and `UID 3` rejected x4 by `below_frontier_or_tick` on already-solved Epoch 1 tasks (zero re-farming credit!)
+  - **Exact Epoch 2 Consensus Weight Vector:** `UID 0 (burn) = 0.347796`, `UID 1 (honest_v1) = 0.514560`, `UID 2 (val1) = 0.000000`, `UID 3 (honest_v2) = 0.137644`, `UID 4 (overfitter) = 0.000000`
+  - **Live `UID 0` (`cycletithe_owner`) `set_weights`:** Extrinsic `8608503-0005` (`block_hash`: `0xccfd1c141ba0d274b331d287bd01f5cda5b46d86409f04e6cee6807870101d25`, `reveal_round = 34613693`)
+  - **Live `UID 2` (`cycletithe_val1`) `set_weights`:** Extrinsic `8608506-0006` (`block_hash`: `0x1c8f5d12b87d1a4dd100a55a8e76acc6205c2b28833932321b82c44857df5257`, `reveal_round = 34613693`)
+
+## 4. Dedicated Testnet Wallets (Public SS58 Only — stored outside repository at `~/.bittensor/wallets/`)
 | UID | Role / Strategy | Coldkey SS58 | Hotkey SS58 | Stake (`α₆₇₃`) | Permit |
 |---|---|---|---|---|---|
 | `0` | `cycletithe_owner` (owner validator + burn) | `5DCUfYZRNmVkZtdSu8xoKGaUrnEvY2aavp2yacdBpKRJbaJi` | `5ECa2JRiN7DztkwxjTpzEVcmy9qBAZdK6fUG3UX1Tt6HH84D` | `3,284.63` | `True` |

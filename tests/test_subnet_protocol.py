@@ -276,3 +276,50 @@ def test_read_metagraph_parses_bittensor11_raw_integer_ipv4_axon() -> None:
     assert meta["active_hotkeys"] == {0: "hk-owner", 1: "hk-miner1"}
     assert meta["axon_endpoints"] == {"hk-miner1": "http://94.237.97.125:8091"}
     assert meta["neurons"][1]["emission"] == 12345
+
+
+def test_int4_kv_cache_channel4_wire_and_zero_point_hoisting_parity(tmp_path: Path) -> None:
+    from cycletithe.meter import DeterministicWasmMeter
+    from cycletithe.sandbox import compile_kernel_to_wasm
+    from cycletithe.scoring import compute_log_gain, derive_epoch_seed
+    from cycletithe.subnet.chain import (
+        TASK_CHANNELS,
+        decode_compact_commitment,
+        encode_compact_commitment,
+    )
+    from cycletithe.tasks import load_tasks
+
+    assert TASK_CHANNELS["int4_kv_cache_dequant"] == 4
+    c = CommitPayload(
+        hotkey="5DUd5iusjRrEPJr18FQnfBEXTGSASieHLyajN7RiQfY7tDHC",
+        uid=1,
+        task_id="int4_kv_cache_dequant",
+        commit_hash="cd" * 32,
+        commit_block=8608500,
+        epoch=2,
+        endpoint_url="http://94.237.97.125:8091",
+    )
+    wire = encode_compact_commitment(c)
+    assert wire.startswith("ct1|4|2|") and len(wire) == 72
+    dec = decode_compact_commitment(wire, chain_hotkey=c.hotkey, chain_uid=1, chain_block=8608500)
+    assert dec is not None and dec.task_id == "int4_kv_cache_dequant" and dec.epoch == 2
+
+    tspec = load_tasks()["int4_kv_cache_dequant"]
+    cache_dir = Path(__file__).resolve().parent.parent / ".cache_wasm"
+    ref_w = compile_kernel_to_wasm(tspec.task_dir, tspec.reference_kernel_bytes(), cache_dir=cache_dir)
+    v1_w = compile_kernel_to_wasm(tspec.task_dir, tspec.miner_kernel_bytes("honest_v1"), cache_dir=cache_dir)
+    v2_w = compile_kernel_to_wasm(tspec.task_dir, tspec.miner_kernel_bytes("honest_v2"), cache_dir=cache_dir)
+    adv_w = compile_kernel_to_wasm(tspec.task_dir, tspec.miner_kernel_bytes("adversary_overfit"), cache_dir=cache_dir)
+
+    inputs = tspec.generate_inputs(derive_epoch_seed("ef" * 32, "int4_kv_cache_dequant"), 6)
+    meter = DeterministicWasmMeter()
+    ok1, rc, c1, _, _, _, _, e1 = meter.evaluate_candidate(ref_w, v1_w, inputs, contract=tspec.contract)
+    ok2, _, c2, _, _, _, _, e2 = meter.evaluate_candidate(ref_w, v2_w, inputs, contract=tspec.contract)
+    ok3, _, c3, _, _, _, _, e3 = meter.evaluate_candidate(ref_w, adv_w, inputs, contract=tspec.contract)
+    assert ok1 and e1 is None and ok2 and e2 is None and ok3 and e3 is None
+
+    g1_ok, g1_mean, _, _ = compute_log_gain(rc, c1)
+    g2_ok, g2_mean, _, _ = compute_log_gain(rc, c2)
+    g3_ok, _, _, g3_reason = compute_log_gain(rc, c3)
+    assert g1_ok and g2_ok and g2_mean > g1_mean
+    assert not g3_ok and "tail_regression" in g3_reason

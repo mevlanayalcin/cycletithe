@@ -16,22 +16,27 @@ CONTRACTS_PATH = TASKS_ROOT / "contracts.json"
 DEFAULT_TASK_META: dict[str, dict[str, object]] = {
     "int8_quant_dot": {
         "title": "INT8 Block-Quantized Inner Product + Q16 Rescale",
-        "bounty_weight": 0.35,
+        "bounty_weight": 0.25,
         "fuel_cap": 100_000_000,
+    },
+    "int4_kv_cache_dequant": {
+        "title": "LLM INT4 Grouped KV-Cache Dequant & Attention Dot",
+        "bounty_weight": 0.25,
+        "fuel_cap": 150_000_000,
     },
     "json_ndjson_scan": {
         "title": "Streaming NDJSON Metric Filter & Weighted Accumulator",
-        "bounty_weight": 0.25,
+        "bounty_weight": 0.20,
         "fuel_cap": 100_000_000,
     },
     "merkle_blake3_batch": {
         "title": "Batched 256-bit ARX Merkle Inclusion Verifier",
-        "bounty_weight": 0.20,
+        "bounty_weight": 0.15,
         "fuel_cap": 150_000_000,
     },
     "rle_delta_codec": {
         "title": "Columnar Varint-RLE Delta Decode & Hash Checksum",
-        "bounty_weight": 0.20,
+        "bounty_weight": 0.15,
         "fuel_cap": 150_000_000,
     },
 }
