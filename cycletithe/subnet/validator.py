@@ -1821,8 +1821,8 @@ def bind_paired_validators(validators: list["CycleTitheValidator"], decision_dir
 def _normalize_terminal_outcome(raw: str | Exception) -> str:
     """Map any rejection/exception to a fixed, host-independent deterministic outcome code.
 
-    Verbose diagnostics (Cargo stderr, build paths, float tails) stay strictly in unhashed
-    local `rejections` / `evaluations`, never in consensus `terminal_seen` or `seen_commits`.
+    Never export raw compiler output, temporary paths, trap backtraces or
+    formatted score details into consensus records or signed receipt fields.
     """
     if isinstance(raw, SandboxSecurityError):
         prefix = str(raw).split(":", 1)[0].strip()
@@ -4132,19 +4132,16 @@ class CycleTitheValidator:
                     # Exclude this single commit with deterministic `compile_budget_exceeded` (zero credit,
                     # NO multi-epoch cooldown penalty on wall-clock timeout) so the epoch settles cleanly.
                     pre_rejections.append(
-                        {"uid": c.uid, "hotkey": c.hotkey, "task_id": c.task_id, "reason": f"compile_budget_exceeded:{err_msg}"}
+                        {"uid": c.uid, "hotkey": c.hotkey, "task_id": c.task_id, "reason": "compile_budget_exceeded"}
                     )
                     terminal_seen_this_epoch[c.commit_hash] = (c.task_id, c.hotkey, "compile_budget_exceeded")
                     cand_wasm = None
                     break
                 except (SandboxSecurityError, SandboxBuildError) as exc:
                     work_hotkey_cd[c.task_id][c.hotkey] = epoch + self.cooldown_epochs
-                    pre_rejections.append({"uid": c.uid, "hotkey": c.hotkey, "task_id": c.task_id, "reason": str(exc)})
-                    terminal_seen_this_epoch[c.commit_hash] = (
-                        c.task_id,
-                        c.hotkey,
-                        _normalize_terminal_outcome(exc),
-                    )
+                    code = _normalize_terminal_outcome(exc)
+                    pre_rejections.append({"uid": c.uid, "hotkey": c.hotkey, "task_id": c.task_id, "reason": code})
+                    terminal_seen_this_epoch[c.commit_hash] = (c.task_id, c.hotkey, code)
                     cand_wasm = None
                     break
             if cand_wasm is None:
@@ -4162,6 +4159,10 @@ class CycleTitheValidator:
             mean_g = 0.0
             min_g = 0.0
             gate_ok = False
+            # A trap can carry paths, runtime-specific backtraces and instance IDs.
+            # Keep only the outcome code before either scoring or receipt export.
+            if err:
+                err = _normalize_terminal_outcome(err)
             gate_reason = err or "ok"
             if ok and err is None:
                 gate_ok, mean_g, min_g, gate_reason = compute_log_gain(rc, cc, delta_floor=self.delta_floor)
@@ -4207,7 +4208,7 @@ class CycleTitheValidator:
                 "mean_log_gain": round(mean_g, 6),
                 "min_log_gain": round(min_g, 6),
                 "accepted_gate": int(gate_ok),
-                "reject_reason": "" if gate_ok else gate_reason,
+                "reject_reason": "" if gate_ok else _normalize_terminal_outcome(gate_reason),
                 "cand_costs": ev.cand_costs,
                 "cand_fuel_sum": sum(ev.cand_fuels),
                 "ref_fuel_sum": sum(ev.ref_fuels),
@@ -4248,7 +4249,11 @@ class CycleTitheValidator:
                 task_bounty_weight=tspec.bounty_weight,
                 burn_uid=self.burn_uid,
             )
-            rej = paid_rejects + rej
+            # Scoring reports include human-readable float tails. Preserve
+            # structured numbers separately, never hash presentation strings.
+            rej = paid_rejects + [
+                {**r, "reason": _normalize_terminal_outcome(r["reason"])} for r in rej
+            ]
             work_prior_frontiers[tid] = new_f
             # Sync final adjudicated outcomes back onto eval_rows
             adv_hashes = {a.commit_hash for a in advs}

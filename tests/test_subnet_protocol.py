@@ -1317,12 +1317,31 @@ def test_r10_peer_gate_stable_outcome_retry_crash_worker_exit_and_continuity(tmp
     v_b1.ref_wasm = dict(ref_wasm_map)
     v_b2.ref_wasm = dict(ref_wasm_map)
 
-    rb1 = v_b1.run_epoch(epoch=1, drand_beacon=fake_beacon, reveals={ch_bad: rv_bad}, active_uids=[0, 1], active_hotkeys={0: "hk-0", 1: "hk-badbuild"}, commit_start_block=100, commit_deadline_block=110, pinned_drand_round=exp_rnd, dry_run=False)
-    rb2 = v_b2.run_epoch(epoch=1, drand_beacon=fake_beacon, reveals={ch_bad: rv_bad}, active_uids=[0, 1], active_hotkeys={0: "hk-0", 1: "hk-badbuild"}, commit_start_block=100, commit_deadline_block=110, pinned_drand_round=exp_rnd, dry_run=False)
+    # Preserve the real Cargo failure, but make the two diagnostic tails
+    # unconditionally different, including when rustc remaps both source paths.
+    compile_real = val_mod.compile_kernel_to_wasm
+    error_dirs = iter(("/tmp/worker-alpha", "/tmp/worker-beta"))
+    observed = []
+
+    def compile_in_distinct_dir(*args, **kwargs):
+        try:
+            return compile_real(*args, **kwargs)
+        except val_mod.SandboxBuildError as exc:
+            diagnostic = f"{exc}: {next(error_dirs)}/src/kernel.rs"
+            observed.append(diagnostic)
+            raise val_mod.SandboxBuildError(diagnostic) from exc
+
+    with monkeypatch.context() as mp:
+        mp.setattr(val_mod, "compile_kernel_to_wasm", compile_in_distinct_dir)
+        rb1 = v_b1.run_epoch(epoch=1, drand_beacon=fake_beacon, reveals={ch_bad: rv_bad}, active_uids=[0, 1], active_hotkeys={0: "hk-0", 1: "hk-badbuild"}, commit_start_block=100, commit_deadline_block=110, pinned_drand_round=exp_rnd, dry_run=False)
+        rb2 = v_b2.run_epoch(epoch=1, drand_beacon=fake_beacon, reveals={ch_bad: rv_bad}, active_uids=[0, 1], active_hotkeys={0: "hk-0", 1: "hk-badbuild"}, commit_start_block=100, commit_deadline_block=110, pinned_drand_round=exp_rnd, dry_run=False)
+    assert len(observed) == 2 and observed[0] != observed[1]
+    assert rb1["rejections"] == rb2["rejections"]
+    assert rb1["manifest_body"]["receipt_fields_sha256"] == rb2["manifest_body"]["receipt_fields_sha256"]
     assert rb1["epoch_manifest_digest"] == rb2["epoch_manifest_digest"]
     assert rb1["manifest_body"]["terminal_seen"] == [[ch_bad, "rle_delta_codec", "hk-badbuild", "cargo_failed"]]
     assert rb2["manifest_body"]["terminal_seen"] == [[ch_bad, "rle_delta_codec", "hk-badbuild", "cargo_failed"]]
-    assert any("cargo_failed:" in r["reason"] for r in rb1["rejections"])  # verbose stderr stays in local diagnostics only
+    assert [r["reason"] for r in rb1["rejections"]] == ["cargo_failed"]
     with sqlite3.connect(db_b1) as conn:
         assert conn.execute("SELECT outcome FROM seen_commits WHERE commit_hash = ?", (ch_bad,)).fetchone()[0] == "cargo_failed"
 
@@ -2194,6 +2213,7 @@ def test_r14_both_peers_paired_policy_two_bombs_window_resume_and_strict_journal
     assert r2o["epoch_manifest_digest"] == r2v["epoch_manifest_digest"]
     ts_map = {row[0]: row[3] for row in r2o["manifest_body"]["terminal_seen"]}
     assert ts_map[ch_ba] == "compile_budget_exceeded" and ts_map[ch_bb] == "compile_budget_exceeded"
+    assert [r["reason"] for r in r2o["rejections"] if r["uid"] in (2, 4)] == ["compile_budget_exceeded"] * 2
     assert len(r2o["advances"]) == 1 and r2o["advances"][0]["uid"] == 1
     assert float(r2o["weights"]["1"]) > 0.0 and float(r2o["weights"]["2"]) == 0.0 and float(r2o["weights"]["4"]) == 0.0
 

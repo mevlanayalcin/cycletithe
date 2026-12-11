@@ -1,4 +1,4 @@
-# CycleTithe — Track 1 Project Proposal (`v0.2.0`, Updated Post Tri-Model Audit)
+# CycleTithe — Track 1 Project Proposal (`v0.2.0`, Testnet and local validation)
 
 - **Hackathon:** 2026 Bittensor Global Hackathon (HackQuest) — Track 1 (*Build a Subnet*)
 - **Builder:** Mevlana Yalcin (`@mevlanayalcin`), Solo Independent Developer
@@ -15,7 +15,7 @@ High-value algorithmic kernels — LLM grouped INT4 KV-cache attention loops, qu
 
 Why centralized bounty boards and first-generation optimization subnets fall short:
 - **Centralized bounties** cannot sustain continuous adversarial search or re-run permissionless verification as input distributions shift.
-- **First-generation optimization subnets** rewarded multiple UIDs per epoch with naive raw-source deduplication (`counts[artifact_hash]`). In our synthetic SN83-style baseline, 20 comment-obfuscated clone UIDs plus a post-reveal copier captured **`97.62%` (`20.5 / 21`)** while delivering zero incremental speedup, and stale leaders retained weights once progress stalled.
+- **Our synthetic comparison** rewards multiple UIDs per epoch with naive raw-source deduplication (`counts[artifact_hash]`). In our synthetic SN83-style baseline, 20 comment-obfuscated clone UIDs plus a post-reveal copier captured **`97.62%` (`20.5 / 21`)** while delivering zero incremental speedup, and stale leaders retained weights once progress stalled.
 
 Bittensor gives CycleTithe stake-weighted decentralized validation with Yuma Consensus accountability plus native `UID 0` weight routing (supporting owner-burn configuration on mainnet) so idle capacity during stagnation stops subsidizing stale miners.
 
@@ -26,7 +26,7 @@ Bittensor gives CycleTithe stake-weighted decentralized validation with Yuma Con
 CycleTithe turns algorithmic optimization into a **Telescoping Frontier Optimization Commodity**:
 
 1. **Deterministic Cost Metric (`cycletithe/meter.py`):**
-   Candidates submit only `src/kernel.rs` (`<= 32 KiB` UTF-8), filtered by a comment-stripped static regex gate (`unsafe`, `extern`, `env!`, `option_env!`, `file!`, `include*!`, `mod x;`, `macro_rules!`, `#[global_allocator]`), compiled offline to `wasm32-wasip1` with `--remap-path-prefix` (identical SHA-256 across distinct host paths), `RLIMIT_CPU`/`RLIMIT_AS`/`RLIMIT_FSIZE`, process-group `SIGKILL`, and required container worker isolation on permissionless validators (`Dockerfile.compile-worker`, enforced at live startup unless explicitly opted in for single-operator testnet host), then executed in fresh per-sample `wasmtime.Store` sandboxes (single fuel budget spanning instantiation + `_initialize` + `alloc` + `run`, `16 MiB` RAM cap, `32 KiB` Data / `192 KiB` Code / `64`-page initial-memory caps, ABI signature & pointer-bounds checks):
+   Candidates submit only `src/kernel.rs` (`<= 32 KiB` UTF-8), filtered by a comment-stripped token and regex filter (`unsafe`, `extern`, `env!`, `option_env!`, `file!`, `include*!`, `mod x;`, `macro_rules!`, `#[global_allocator]`), compiled offline to `wasm32-wasip1` with `--remap-path-prefix` (identical SHA-256 across distinct host paths), `RLIMIT_CPU`/`RLIMIT_AS`/`RLIMIT_FSIZE`, process-group `SIGKILL`, and required container worker isolation on permissionless validators (`Dockerfile.compile-worker`, enforced at live startup unless explicitly opted in for single-operator testnet host), then executed in fresh per-sample `wasmtime.Store` sandboxes (single fuel budget spanning instantiation + `_initialize` + `alloc` + `run`, `16 MiB` RAM cap, `32 KiB` Data / `192 KiB` Code / `64`-page initial-memory caps, ABI signature & pointer-bounds checks):
    $$\text{Cost}(M, x) = F(M, x) + 1024 \cdot P_{\text{peak}}(M, x) + 4096 \cdot G_{\text{grown}}(M, x)$$
 2. **Pre-Commit + Strictly Post-Deadline BLS12-381 Drand Reveal (`chain.py`, `protocol.py`, `validator.py`):**
    Miners post 72-byte `ct1|<ch>|<epoch>|<64hex>` channel commitments (`ct2` domain-separated hashing mandatory live) and phase-gate HTTP reveals (`425 Too Early`) until `finalized_block() > commit_deadline_block`. Validators enforce `finalized_block() > deadline_block` before snapshot reads, derive a strictly future Quicknet round via `ceil` (`>= 30.0s` after `Timestamp.Now(deadline_block)`, failing closed if unavailable), verify the beacon's **Quicknet BLS12-381 pairing signature** via `bittensor-drand`, and fetch reveals via SSRF-guarded, proxy-free, hard-deadline `64 KiB`-capped raw streaming HTTP.
@@ -59,7 +59,7 @@ CycleTithe turns algorithmic optimization into a **Telescoping Frontier Optimiza
 
 Run `python -m scripts.verify_epoch4` after installing the package. The [fixed Epoch 4 receipt](evidence/finney_673_epoch4.json) records two on-time evaluations, no new frontier credit, and one late commitment. The script verifies the Quicknet signature and checks the recorded validator outputs against the pinned SDK. It does not contact a chain node.
 
-The current candidate includes changes made after Epoch 4. Local tests exercise interrupted settlement, forged JSON decisions, receipt tampering and the withdrawal of future credit on a demonstrated champion failure. External review of this candidate and a live run of these changes remain pending.
+The current candidate includes changes made after Epoch 4. Local tests exercise interrupted settlement, forged JSON decisions, receipt tampering and the withdrawal of future credit on a demonstrated champion failure. The archived testnet run predates these changes.
 
 - Strictly post-deadline Quicknet Drand rounds (`ceil` >= `30.0s` after finalized `Timestamp.Now(deadline_block)`) + real `bittensor-drand` BLS12-381 cryptographic verification + unconditional round enforcement + fail-closed timestamps;
 - Lifetime-safe comment-stripped static filter (closing `'r"\"/*"` and nested `use std::{...}`) + `env!`/`option_env!`/`file!`/`mod x;` ban + `--remap-path-prefix` deterministic two-directory builds + process-group `SIGKILL` + pinned `wasmtime==51.0.0` + `startup_ref_fuel_vector` + `unsafe extern "C" fn run` + `CYCLETITHE_BUILD_WRAPPER` contract (`Dockerfile.compile-worker` shipped as blueprint);

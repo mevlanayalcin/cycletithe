@@ -72,9 +72,9 @@ Any parity failure, trap, missing reveal, commit mismatch, or tail regression tr
 | Attack Vector | Defense Layer | Enforced Outcome |
 |---|---|---|
 | **Pre-deadline Drand lookahead** | Strictly future Quicknet round (`ceil` >= 30.0s after finalized `deadline_block`) + BLS12-381 check | Evaluation seed unknown at commit deadline |
-| **Validator build divergence (`env!`, host path)** | Ban `env!`/`option_env!`/`file!` + `--remap-path-prefix` | Identical `.wasm` SHA-256 across distinct hosts |
-| **Sybil clone farm / post-reveal copier** | Phase-gated HTTP 425 reveals + chain-authenticated blocks + telescoping delta | Clones & copiers earn `0.0000` weight |
-| **Cross-epoch A/B ping-pong farming** | Persistent `K = 8` champion WASM archive re-metered on $X_e$ | Alternating A/B earns `0.0000` extra credit |
+| **Validator build divergence (`env!`, host path)** | Ban `env!`/`option_env!`/`file!` + `--remap-path-prefix` | Identical `.wasm` SHA-256 in the tested directories on one host |
+| **Sybil clone farm / post-reveal copier** | Phase-gated HTTP 425 reveals + chain-authenticated blocks + telescoping delta | No new credit for duplicates in the tested clone scenarios |
+| **Cross-epoch A/B ping-pong farming** | Persistent `K = 8` champion WASM archive re-metered on $X_e$ | Replaying a paid WASM hash earns no additional credit |
 | **Epoch retry / restart drift** | Sealed atomic SQLite commit before broadcast + full-precision storage + non-destructive `dry_run` | Retries & restarts produce identical `u16` wire vectors |
 | **SSRF / unbounded reveal DoS** | Authenticated Axon IP allowlist (public IPs only) + `trust_env=False` + `64 KiB` streaming cap | Private/oversized responses rejected safely |
 | **Cooldown evasion / UID hijack** | Hotkey-keyed `blocked_through_epoch = e + 2` checked before compile + hotkey-keyed ledger | Full 2-epoch block; new UID owners never inherit penalties or credits |
@@ -85,7 +85,7 @@ Any parity failure, trap, missing reveal, commit mismatch, or tail regression tr
 The local trust boundary is the two validator SQLite files and their signing keys. The runner locks both peers in canonical path order. SQLite rollback journals and full synchronization are required for the attached-database transactions.
 
 1. Select recovery evidence once. A new round freezes verified miner reveals before scoring. A recovering round uses the attested snapshot with no second fetch. An unsigned window file cannot authorize a past window.
-2. Compare manifest digests. Each manifest binds evaluations, rejection reasons and reserve weight. Match each evaluation to exactly one cost-matrix row and verify its candidate fuel total. Recompute the validator-specific digest from the hotkey and matrix.
+2. Compare manifest digests. Each manifest binds evaluations, rejection codes and reserve weight. Compiler diagnostics, temporary paths, trap backtraces and formatted score annotations are excluded from signed rows. Numeric costs and fuel totals remain bound. Match each evaluation to exactly one cost-matrix row and verify its candidate fuel total. Recompute the validator-specific digest from the hotkey and matrix.
 3. Persist the complete recovery payload and attestations across both databases in one transaction. A crash before JSON publication or between peer seals can resume from SQLite.
 4. After both peers have sealed the same epoch, store a matching decision in both databases atomically. An editable JSON decision alone cannot authorize submission. The two chain calls are separate and can finish at different times.
 
