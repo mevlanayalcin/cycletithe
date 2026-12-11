@@ -1,0 +1,99 @@
+"""Recheck the archived Finney 673 Epoch 4 receipt without a wallet or chain RPC."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import math
+from pathlib import Path
+
+from cycletithe.scoring import parse_and_verify_manifest_weights
+from cycletithe.subnet.chain import (
+    QUICKNET_GENESIS_TS,
+    QUICKNET_PERIOD_S,
+    TASK_CHANNELS,
+    drand_round_timestamp_s,
+    verify_drand_beacon,
+)
+
+ARCHIVE = Path(__file__).resolve().parents[1] / "docs/evidence/finney_673_epoch4.json"
+MANIFEST = "30ff51a4e43592ed854af8cb0c7575101c97970149d3f2723b8660f60c47f0ac"
+
+
+def require(condition: bool, message: str) -> None:
+    if not condition:
+        raise ValueError(message)
+
+
+def verify(record: dict) -> dict:
+    """Verify the beacon cryptographically and cross-check the other archived fields."""
+    require((record["network"], record["netuid"], record["epoch"]) == ("finney_testnet", 673, 4),
+            "wrong archive")
+    start, end = record["commit_start_block"], record["commit_deadline_block"]
+    require((start, end) == (8638755, 8638769), "wrong commit window")
+    deadline = record["commit_deadline_timestamp_s"]
+    require(deadline == 1797008844, "wrong deadline timestamp")
+    target = 1 + math.ceil((deadline + 30 - QUICKNET_GENESIS_TS) / QUICKNET_PERIOD_S)
+    beacon = verify_drand_beacon(record["drand_beacon"], expected_round=target, verify_bls=True)
+    publication = drand_round_timestamp_s(target)
+    require(beacon["bls_verified"] and publication == record["drand_beacon"]["published_at_s"],
+            "unverified beacon publication time")
+
+    identities = {n["uid"]: n["hotkey"] for n in record["metagraph"]}
+    require(len(set(identities.values())) == len(identities) == len(record["metagraph"]) == 5,
+            "duplicate or missing identities")
+    observed, eligible = {}, set()
+    for c in record["channel_commitments"]:
+        uid, digest = c["uid"], c["commit_hash"]
+        require(uid not in observed and c["hotkey"] == identities[uid], "duplicate or wrong miner")
+        require(c["epoch"] == 4 and c["task_id"] == "int4_kv_cache_dequant", "wrong task")
+        require(len(digest) == 64 and len(bytes.fromhex(digest)) == 32, "invalid commitment hash")
+        wire = f'ct1|{TASK_CHANNELS[c["task_id"]]}|4|{digest}'
+        require(wire == c["wire_data"] and len(wire.encode()) == c["wire_bytes"] <= 128, "wire mismatch")
+        observed[uid] = digest
+        if start <= c["onchain_block"] <= end:
+            eligible.add(uid)
+        else:
+            require(c["onchain_block"] > end, "unexpected early commitment")
+    require(set(observed) == {1, 3, 4} and eligible == {1, 3}, "window membership changed")
+    probe = record["pre_deadline_425_probe"]
+    require(probe["commit_hash"] == observed[1] and probe["status_code"] == 425
+            and probe["deadline_block"] == end and start <= probe["observed_finalized_block"] < end,
+            "inconsistent pre-deadline lock probe")
+    evaluations = record["evaluations"]
+    require(len(evaluations) == len(eligible) and {e["uid"] for e in evaluations} == eligible,
+            "missing or late evaluation")
+    for row in evaluations:
+        require(row["hotkey"] == identities[row["uid"]] and row["commit_hash"] == observed[row["uid"]]
+                and row["task_id"] == "int4_kv_cache_dequant" and row["accepted_gate"] == 0,
+                "evaluation mismatch")
+
+    first, second = record["validator_owner"], record["validator_val1"]
+    require(record["epoch_manifest_digest"] == MANIFEST, "wrong archived manifest digest")
+    for key in ("epoch_manifest_digest", "weights", "u16_weights", "w_burn", "advances", "rejections"):
+        require(first[key] == second[key], f"validator disagreement on {key}")
+    require(first["epoch_manifest_digest"] == MANIFEST and not first["advances"], "unexpected rewards")
+    require(first["weights"] == {"0": 0.386341, "1": 0.484149, "2": 0.0, "3": 0.12951, "4": 0.0},
+            "wrong archived weights")
+    require(first["weights"]["4"] == 0 and first["w_burn"] == first["weights"]["0"], "reserve mismatch")
+    uids, _, _, values = parse_and_verify_manifest_weights(first["weights"], first["u16_weights"],
+                                                          require_sdk_check=True)
+    require(uids == sorted(identities) and values == [52296, 65535, 17531], "wrong wire weights")
+    for uid, peer, tx in ((0, first, "8638774-0006"), (2, second, "8638777-0007")):
+        require(peer["uid"] == uid and peer["hotkey"] == identities[uid], "validator identity mismatch")
+        submitted = peer["submit_result"]
+        require(submitted["success"] is True and submitted["extrinsic_id"] == tx, "submission mismatch")
+    return {"scope": "archived receipt, no chain RPC", "netuid": 673, "epoch": 4,
+            "verified_quicknet_round": target, "lead_seconds": publication - deadline,
+            "evaluated_uids": sorted(eligible), "late_uids": sorted(set(observed) - eligible),
+            "validator_uids": [0, 2], "wire": first["u16_weights"]}
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("receipt", nargs="?", type=Path, default=ARCHIVE)
+    args = parser.parse_args()
+    try:
+        print(json.dumps(verify(json.loads(args.receipt.read_text(encoding="utf-8"))), indent=2))
+    except (ValueError, KeyError, TypeError, OSError, OverflowError) as exc:
+        parser.error(f"invalid receipt: {exc}")

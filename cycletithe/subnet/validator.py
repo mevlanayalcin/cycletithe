@@ -76,6 +76,7 @@ STATE_BEARING_TABLES: tuple[str, ...] = (
     "champion_archive",
     "paid_binaries",
     "weights_history",
+    "joint_decisions",
 )
 _SQLITE_INT64_MAX = (1 << 63) - 1
 
@@ -142,6 +143,53 @@ def write_paired_decision(
         "commit_start_block": int(commit_start_block),
         "deadline_block": int(deadline_block),
     }
+    peers = record["peer_dbs"]
+    if len(set(peers)) != len(peers) or len(peers) < 2:
+        raise ValueError("invalid_paired_decision_roster")
+    payload = json.dumps(record, sort_keys=True)
+    # Hold both write locks throughout verification and publication. A JSON
+    # decision may be copied or recreated, but can never grant submission rights.
+    with contextlib.closing(sqlite3.connect(peers[0], isolation_level=None)) as conn:
+        aliases = ["main"]
+        for idx, peer in enumerate(peers[1:], 1):
+            alias = f"peer_{idx}"
+            conn.execute(f"ATTACH DATABASE ? AS {alias}", (peer,))
+            aliases.append(alias)
+        for alias in aliases:
+            if conn.execute(f"PRAGMA {alias}.journal_mode").fetchone()[0] not in ("delete", "truncate", "persist"):
+                raise RuntimeError("paired_decision_requires_rollback_journal")
+            conn.execute(f"PRAGMA {alias}.synchronous = FULL")
+        conn.execute("BEGIN IMMEDIATE")
+        for alias in aliases:
+            row = conn.execute(
+                f"SELECT submission_status, receipt_json, paired_roster_json FROM {alias}.epochs WHERE epoch=?",
+                (epoch,),
+            ).fetchone()
+            if not row or row[0] not in ("ready", "failed", "submitted", "stale_uid_ownership"):
+                raise RuntimeError("paired_decision_peer_not_staged")
+            policy_row = conn.execute(f"SELECT value FROM {alias}.meta WHERE key='paired_policy_json'").fetchone()
+            if not policy_row:
+                raise RuntimeError("paired_decision_missing_policy")
+            policy = json.loads(policy_row[0])
+            if sorted(policy["peer_dbs"]) != peers or policy["decision_dir"] != str(decision_path.resolve().parent):
+                raise RuntimeError("paired_decision_policy_mismatch")
+            receipt = json.loads(row[1])
+            # Standalone seals acquired before pairing inherit the bound DB policy.
+            roster = json.loads(row[2]) if row[2] else {
+                "peer_dbs": peers,
+                "decision_path": str(Path(policy["decision_dir"]) / f"paired_decision_ep{epoch}.json"),
+            }
+            body = receipt["manifest_body"]
+            if (sorted(roster["peer_dbs"]) != peers or roster["decision_path"] != str(decision_path.resolve())
+                    or receipt["epoch_manifest_digest"] != epoch_manifest_digest
+                    or _hash_manifest_body(body) != epoch_manifest_digest or body["epoch"] != epoch
+                    or body["commit_start_block"] != commit_start_block or body["deadline_block"] != deadline_block):
+                raise RuntimeError("paired_decision_inconsistent_seal")
+            conn.execute(f"CREATE TABLE IF NOT EXISTS {alias}.joint_decisions(epoch INTEGER PRIMARY KEY, payload TEXT NOT NULL)")
+            conn.execute(f"INSERT OR IGNORE INTO {alias}.joint_decisions VALUES (?, ?)", (epoch, payload))
+            if conn.execute(f"SELECT payload FROM {alias}.joint_decisions WHERE epoch=?", (epoch,)).fetchone()[0] != payload:
+                raise RuntimeError("paired_decision_conflict")
+        conn.execute("COMMIT")
     _atomic_write_json(decision_path, record)
     return record
 
@@ -185,10 +233,38 @@ def verify_paired_decision(
         raise ValueError(
             f"paired_decision_window_mismatch:deadline={rec.get('deadline_block')}!={deadline_block}"
         )
+    with contextlib.closing(sqlite3.connect(db_path)) as conn:
+        if not conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='joint_decisions'").fetchone():
+            raise RuntimeError("paired_decision_missing:trusted_record")
+        trusted = conn.execute("SELECT payload FROM joint_decisions WHERE epoch=?", (epoch,)).fetchone()
+    if not trusted or trusted[0] != json.dumps(rec, sort_keys=True):
+        raise RuntimeError("paired_decision_missing:trusted_record")
     return rec
 
 
 _UNSET: Any = object()
+
+
+def _credit_revocations(body: dict[str, Any]) -> set[tuple[str, str]]:
+    """Only revoke previously paid binaries that have left the active archive."""
+    revoked = set()
+    raw = body.get("revoked_wasm", [])
+    if not isinstance(raw, list):
+        raise ValueError("invalid_revoked_wasm")
+    for pair in raw:
+        if not isinstance(pair, list) or len(pair) != 2 or not all(isinstance(x, str) for x in pair):
+            raise ValueError("invalid_revoked_wasm")
+        tid, sha = pair
+        if (len(sha) != 64 or any(c not in "0123456789abcdef" for c in sha)
+                or sha not in body["paid_binaries"].get(tid, [])
+                or sha in body["archive_hashes"].get(tid, []) or (tid, sha) in revoked):
+            raise ValueError("invalid_revoked_wasm")
+        revoked.add((tid, sha))
+    return revoked
+
+
+def _active_credits(history: list[FrontierAdvance], revoked: set[tuple[str, str]]) -> list[FrontierAdvance]:
+    return [a for a in history if (a.task_id, a.wasm_sha256) not in revoked]
 
 
 def _validate_manifest_consensus_collections(
@@ -318,6 +394,14 @@ def _validate_manifest_consensus_collections(
             raise ValueError(f"manifest_advance_epoch_mismatch:advance={a_ep}!=manifest={manifest_ep}")
         if expected_task_ids is not None and a_tid not in expected_task_ids:
             raise ValueError(f"manifest_unknown_advance_task:{a_tid!r}")
+        wasm_sha = a.get("wasm_sha256", "")
+        if "receipt_fields_sha256" in m_body or wasm_sha:
+            paid = m_body["paid_binaries"]
+            if (not isinstance(paid, dict) or not isinstance(paid.get(a_tid), list)
+                    or not isinstance(wasm_sha, str) or len(wasm_sha) != 64
+                    or any(c not in "0123456789abcdef" for c in wasm_sha)
+                    or wasm_sha not in paid[a_tid]):
+                raise ValueError("invalid_advance_wasm_binding")
         advances.append(
             FrontierAdvance(
                 epoch=a_ep,
@@ -327,6 +411,7 @@ def _validate_manifest_consensus_collections(
                 commit_block=a_blk,
                 commit_hash=a_ch,
                 artifact_hash=a_art,
+                wasm_sha256=wasm_sha,
                 prev_frontier=float(a_pf),
                 new_frontier=float(a_nf),
                 delta=float(a_dl),
@@ -391,6 +476,7 @@ def _validate_manifest_consensus_collections(
         if ch_raw in terminal_seen:
             raise ValueError(f"duplicate_manifest_terminal_seen_key:{ch_raw}")
         terminal_seen[ch_raw] = (tid_raw, hk_raw, out_raw)
+    _credit_revocations(m_body)
     return advances, hotkey_cd, paid_bins, terminal_seen
 
 
@@ -823,24 +909,40 @@ def _canonicalize_and_validate_export_summary(
     evals = summary.get("evaluations")
     if not isinstance(evals, list):
         raise ValueError("export_summary_invalid_evaluations")
-    eval_keys: set[tuple[str, str]] = set()
     for ev_row in evals:
         _extract_persisted_evaluation_tuple(ev_row, epoch=int(epoch))
         if expected_task_ids is not None and ev_row["task_id"] not in expected_task_ids:
             raise ValueError(f"export_summary_unknown_evaluation_task:{ev_row['task_id']!r}")
-        eval_keys.add((str(ev_row["task_id"]), str(ev_row["hotkey"])))
     cm_body = m_body.get("cost_matrix")
     if not isinstance(cm_body, dict):
         raise ValueError("manifest_missing_cost_matrix")
-    if require_eval_cost_correspondence:
+    if require_eval_cost_correspondence or "receipt_fields_sha256" in m_body:
+        by_key = {(r["task_id"], r["hotkey"]): r for r in evals}
+        if len(by_key) != len(evals):
+            raise ValueError("export_summary_duplicate_evaluation")
         for cm_tid, cm_entries in cm_body.items():
             if not isinstance(cm_entries, dict):
                 raise ValueError(f"invalid_manifest_cost_matrix_entry:{cm_tid!r}")
-            for cm_hk in cm_entries.keys():
-                if (str(cm_tid), str(cm_hk)) not in eval_keys:
-                    raise ValueError(
-                        f"export_summary_missing_evaluation_for_cost_matrix:{cm_tid}:{cm_hk}"
-                    )
+            for cm_hk, entry in cm_entries.items():
+                row = by_key.pop((cm_tid, cm_hk), None)
+                if row is None:
+                    raise ValueError(f"export_summary_missing_evaluation_for_cost_matrix:{cm_tid}:{cm_hk}")
+                fuels = entry.get("cand_fuels") if isinstance(entry, dict) else None
+                if (not isinstance(fuels, list) or any(type(n) is not int or n < 0 for n in fuels)
+                        or type(entry.get("uid")) is not int or type(entry.get("parity_ok")) is not bool
+                        or type(entry.get("peak_pages")) is not int
+                        or row["cand_fuel_sum"] != sum(fuels)
+                        or bool(row["parity_ok"]) != entry["parity_ok"]
+                        or any(row[k] != entry.get(k) for k in ("uid", "commit_hash", "cand_costs", "peak_pages"))):
+                    raise ValueError(f"export_summary_evaluation_mismatch:{cm_tid}:{cm_hk}")
+        if by_key:
+            raise ValueError("export_summary_extra_evaluation")
+        bound_fields = {"evaluations": evals, "rejections": rejs, "w_burn": wb_val}
+        if m_body.get("receipt_fields_sha256") != _hash_manifest_body(bound_fields):
+            raise ValueError("export_summary_receipt_fields_mismatch")
+        hk = summary.get("validator_hotkey")
+        if not isinstance(hk, str) or summary["audit_digest"] != compute_validator_digest(hk, cm_body):
+            raise ValueError("export_summary_audit_digest_mismatch")
     for dup_key in ("cost_matrix", "weights", "u16_weights", "advances"):
         if dup_key in summary and summary[dup_key] != m_body[dup_key]:
             raise ValueError(f"summary_manifest_{dup_key}_mismatch")
@@ -903,6 +1005,8 @@ def validate_journal_entry_recoverable(
     summary = entry.get("summary")
     if not isinstance(summary, dict):
         raise ValueError("journal_missing_summary")
+    if entry.get("validator_hotkey") != summary.get("validator_hotkey"):
+        raise ValueError("journal_validator_identity_mismatch")
     if type(summary.get("epoch")) is not int or summary["epoch"] != int(epoch):
         raise ValueError(f"journal_summary_epoch_mismatch:{summary.get('epoch')!r}!={epoch}")
     if type(summary.get("commit_start_block")) is not int or summary["commit_start_block"] != int(commit_start_block):
@@ -1237,6 +1341,33 @@ def load_db_stage_attestation(db_path: Path | str, epoch: int) -> dict[str, Any]
     }
 
 
+def snapshot_stage_journal(path: Path, epoch: int, peer_dbs) -> dict[str, Any] | None:
+    """Select one immutable recovery snapshot. Modern DB copies supersede the JSON mirror."""
+    copies = set()
+    for db in peer_dbs or ():
+        if not Path(db).is_file():
+            continue
+        with contextlib.closing(sqlite3.connect(Path(db).resolve().as_uri() + "?mode=ro", uri=True)) as conn:
+            conn.execute("BEGIN")
+            if conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='stage_payloads'").fetchone():
+                row = conn.execute("SELECT payload FROM stage_payloads WHERE epoch=?", (epoch,)).fetchone()
+                if row:
+                    copies.add(row[0])
+    if len(copies) > 1:
+        raise RuntimeError("stage_journal_conflicting_db_snapshots")
+    try:
+        raw = copies.pop() if copies else path.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return None
+    try:
+        data = json.loads(raw)
+    except ValueError as exc:
+        raise RuntimeError(f"corrupt_stage_journal:{path}:{exc}") from exc
+    if not isinstance(data, dict):
+        raise RuntimeError(f"corrupt_stage_journal:{path}")
+    return data
+
+
 def record_paired_stage_attestations(
     validators: list["CycleTitheValidator"],
     *,
@@ -1246,6 +1377,7 @@ def record_paired_stage_attestations(
     epoch_manifest_digest: str,
     open_external: bool,
     burn_uid: int,
+    recovery_payload: dict[str, Any] | None = None,
     paired_lock_grant: "_PairedLockGrant | None" = None,
 ) -> None:
     """Atomically persist trusted pre-stage digest attestations into EVERY peer validator's SQLite
@@ -1281,6 +1413,8 @@ def record_paired_stage_attestations(
                 conn.execute(f"PRAGMA {alias}.synchronous = FULL")
             conn.execute("BEGIN IMMEDIATE")
             for idx_a, (alias, peer_path) in enumerate(aliases):
+                if conn.execute(f"SELECT 1 FROM {alias}.epochs WHERE epoch=?", (epoch,)).fetchone():
+                    continue  # A partial retry must not resurrect a consumed attestation.
                 peer_val_obj = ordered[idx_a]
                 peer_can_sign = int(callable(getattr(getattr(peer_val_obj.wallet, "hotkey", None), "sign", None)))
                 conn.execute(
@@ -1323,6 +1457,13 @@ def record_paired_stage_attestations(
                         """,
                         (int(epoch), *want, peer_can_sign, time.time()),
                     )
+                if recovery_payload is not None:
+                    conn.execute(f"CREATE TABLE IF NOT EXISTS {alias}.stage_payloads(epoch INTEGER PRIMARY KEY, payload TEXT NOT NULL)")
+                    conn.execute(f"INSERT OR IGNORE INTO {alias}.stage_payloads VALUES (?, ?)",
+                                 (epoch, json.dumps(recovery_payload, sort_keys=True, allow_nan=False)))
+                    saved = json.loads(conn.execute(f"SELECT payload FROM {alias}.stage_payloads WHERE epoch=?", (epoch,)).fetchone()[0])
+                    if saved["epoch_manifest_digest"] != epoch_manifest_digest:
+                        raise RuntimeError("conflicting_stage_payload")
             conn.execute("COMMIT")
         except Exception:
             if conn.in_transaction:
@@ -1357,12 +1498,9 @@ def verify_stage_journal_evidence(
     manifest-bound `open_external` for write-once `scheduled_windows` publication!
     Returns `(start_block, deadline_block, open_external)` or `None` if no journal exists.
     """
-    if not journal_file.exists():
+    jdata = snapshot_stage_journal(journal_file, target_ep, expected_peer_dbs if require_trusted_attestation else ())
+    if jdata is None:
         return None
-    try:
-        jdata = json.loads(journal_file.read_text(encoding="utf-8"))
-    except Exception as exc:
-        raise RuntimeError(f"corrupt_stage_journal:{journal_file}:{exc}") from exc
     jst, jdl, top_dig, entries = parse_stage_journal_header(jdata, target_ep=int(target_ep), journal_file=journal_file)
     if expected_manifest_digest is not None and top_dig != str(expected_manifest_digest):
         raise RuntimeError(
@@ -1411,6 +1549,9 @@ def verify_stage_journal_evidence(
                 raise RuntimeError(f"stage_journal_invalid_sealed_peer_parent:{journal_file}:peer={peer_k}:{sp!r}")
             sealed_p_tuple = sp
         if mode == "fresh":
+            expected_hk = (expected_peer_hotkeys or {}).get(peer_k)
+            if expected_hk and entry.get("validator_hotkey") != expected_hk:
+                raise RuntimeError(f"stage_journal_validator_identity_mismatch:{peer_k}")
             exp_p_ep: int | None = None
             exp_p_dig: str | None = None
             if not is_peer_sealed:
@@ -1978,6 +2119,18 @@ class CycleTitheValidator:
                 )
                 """,
                 """
+                CREATE TABLE IF NOT EXISTS joint_decisions (
+                    epoch INTEGER PRIMARY KEY,
+                    payload TEXT NOT NULL
+                )
+                """,
+                """
+                CREATE TABLE IF NOT EXISTS stage_payloads (
+                    epoch INTEGER PRIMARY KEY,
+                    payload TEXT NOT NULL
+                )
+                """,
+                """
                 CREATE TABLE IF NOT EXISTS stage_attestations (
                     epoch INTEGER PRIMARY KEY,
                     commit_start_block INTEGER NOT NULL,
@@ -2173,6 +2326,7 @@ class CycleTitheValidator:
             prev_ep = 0
             prev_dig = ""
 
+            revoked_history: set[tuple[str, str]] = set()
             for ep_raw, rj in epoch_rows:
                 ep = int(ep_raw)
                 all_sealed_epochs.add(ep)
@@ -2259,6 +2413,7 @@ class CycleTitheValidator:
                     if manifest_ok:
                         verified_dig_this_ep = re_dig
                         ep_advs, ep_hcd, ep_pb, ep_tseen = self._derive_consensus_state_from_manifest(m_body)
+                        revoked_history.update(_credit_revocations(m_body))
                         verified_advances_by_ep[ep] = ep_advs
                         verified_seen_rows_by_ep[ep] = ep_tseen
                         latest_verified_ep = ep
@@ -2359,7 +2514,7 @@ class CycleTitheValidator:
             # Hydrate history_advances in epoch order (authoritative verified manifest rows where available)
             for ep_i in sorted(set(db_advances_by_ep.keys()) | set(verified_advances_by_ep.keys())):
                 ep_list = verified_advances_by_ep[ep_i] if ep_i in verified_advances_by_ep else db_advances_by_ep[ep_i]
-                for adv in ep_list:
+                for adv in _active_credits(ep_list, revoked_history):
                     self.history_advances.append(adv)
                     if adv.task_id in self.prior_frontiers:
                         self.prior_frontiers[adv.task_id] = max(
@@ -2718,6 +2873,17 @@ class CycleTitheValidator:
         if expected_manifest_digest is not None and recomputed_digest != expected_manifest_digest:
             raise ValueError(
                 f"expected_manifest_digest_mismatch:recomputed={recomputed_digest}!={expected_manifest_digest}"
+            )
+        if not self.chain.offline:
+            parse_and_verify_manifest_weights(
+                m_body["weights"], m_body.get("u16_weights"), require_sealed=True, require_sdk_check=True
+            )
+            self._derive_consensus_state_from_manifest(m_body, require_live_ownership_coverage=True)
+            if summary.get("validator_hotkey") != self.validator_hotkey:
+                raise ValueError("export_summary_validator_mismatch")
+            _canonicalize_and_validate_export_summary(
+                summary, m_body, epoch=epoch, verified_digest=recomputed_digest,
+                expected_task_ids=set(self.tasks), require_modern_drand=True, require_eval_cost_correspondence=True,
             )
         return recomputed_digest, m_body
 
@@ -3227,6 +3393,8 @@ class CycleTitheValidator:
             expected_open_external=eff_caller_open,
             expected_burn_uid=int(self.burn_uid),
         )
+        if summary.get("validator_hotkey") != self.validator_hotkey:
+            raise ValueError("journal_validator_identity_mismatch")
         # Enforce the manifest-bound `open_external` policy even when the caller omitted `open_external`!
         bound_open = self._resolve_manifest_open_external(
             m_body, caller_open_external=open_external, epoch=epoch, require_for_live_broadcast=True
@@ -3718,6 +3886,7 @@ class CycleTitheValidator:
         pre_rejections: list[dict[str, Any]] = []
         terminal_seen_this_epoch: dict[str, tuple[str, str, str]] = {}
 
+        revoked: set[tuple[str, str]] = set()
         # Phase 2 & 4a: Generate Drand-seeded inputs, evaluate reference once, and re-meter champion archive
         for tid, tspec in self.tasks.items():
             seed = derive_epoch_seed(sig_hex, tid, strict_hex=strict_sig)
@@ -3741,6 +3910,11 @@ class CycleTitheValidator:
                     contract=tspec.contract,
                     ref_stats=ref_stats_by_task[tid],
                 )
+                if not ch_ok and str(ch_err).startswith((
+                    "parity_mismatch:", "wasm_trap:", "memory_trap:", "fuel_cap_exceeded",
+                    "invalid_output_length:", "invalid_output_bounds:", "invalid_alloc_",
+                )):
+                    revoked.add((tid, sha))
                 if ch_ok and ch_err is None:
                     valid_archive.append((sha, ch_wasm))
                     _, ch_mg, _, _ = compute_log_gain(ch_rc, ch_cc, delta_floor=self.delta_floor)
@@ -4106,7 +4280,7 @@ class CycleTitheValidator:
             epoch_advances.extend(advs)
             epoch_rejections.extend(rej)
 
-        work_history = [a for a in work_history if a.epoch != epoch]
+        work_history = _active_credits([a for a in work_history if a.epoch != epoch], revoked)
         work_history.extend(epoch_advances)
 
         task_weights = {tid: t.bounty_weight for tid, t in self.tasks.items()}
@@ -4136,6 +4310,7 @@ class CycleTitheValidator:
                 "hotkey": a.hotkey,
                 "commit_block": a.commit_block,
                 "artifact_hash": a.artifact_hash,
+                "wasm_sha256": a.wasm_sha256,
                 "delta": a.delta,
                 "commit_hash": a.commit_hash,
                 "prev_frontier": a.prev_frontier,
@@ -4176,6 +4351,10 @@ class CycleTitheValidator:
             "drand_signature": str(beacon["signature"]),
             "cost_matrix": cost_matrix,
             "advances": adv_dicts,
+            "revoked_wasm": [list(pair) for pair in sorted(revoked)],
+            "receipt_fields_sha256": _hash_manifest_body({
+                "evaluations": eval_rows, "rejections": epoch_rejections, "w_burn": round(w_burn, 6),
+            }),
             "weights": rounded_weights,
             "u16_weights": {"uids": u16_uids, "values": u16_vals},
             "rewarded_uid_hotkeys": rewarded_uid_hotkeys,
@@ -4468,7 +4647,11 @@ class CycleTitheValidator:
             advances, hotkey_cd, paid_bins, terminal_seen = self._derive_consensus_state_from_manifest(
                 m_body, require_live_ownership_coverage=(not self.chain.offline)
             )
-            summary = copy.deepcopy(internal["summary"])
+            summary = _canonicalize_and_validate_export_summary(
+                internal["summary"], m_body, epoch=epoch, verified_digest=verified_digest,
+                expected_task_ids=set(self.tasks), require_modern_drand=not self.chain.offline,
+                require_eval_cost_correspondence=not self.chain.offline,
+            )
             self._persist_epoch_atomic(
                 summary=summary,
                 epoch_advances=advances,
@@ -4484,7 +4667,7 @@ class CycleTitheValidator:
             )
             new_history = [a for a in self.history_advances if a.epoch != epoch]
             new_history.extend(advances)
-            self.history_advances = new_history
+            self.history_advances = _active_credits(new_history, _credit_revocations(m_body))
             self.hotkey_cooldowns = {tid: dict(m) for tid, m in hotkey_cd.items()}
             self.champion_wasm = dict(internal["champion_wasm"])
             self.champion_archive = {tid: list(items) for tid, items in internal["champion_archive"].items()}
@@ -5054,6 +5237,8 @@ class CycleTitheValidator:
             # Prune ALL compile strikes & consumed pre-stage attestations once the epoch seals!
             conn.execute("DELETE FROM compile_strikes")
             conn.execute("DELETE FROM stage_attestations WHERE epoch <= ?", (epoch,))
+            if conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='stage_payloads'").fetchone():
+                conn.execute("DELETE FROM stage_payloads WHERE epoch <= ?", (epoch,))
             conn.execute("COMMIT")
         except Exception:
             conn.execute("ROLLBACK")

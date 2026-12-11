@@ -223,6 +223,8 @@ def select_scheduled_window(
         if (parsed_persisted is not None and persisted_window is not None)
         else None
     )
+    if norm_sealed is None and norm_journal is None:
+        persisted_policy = None
     if recovered_open_external is not None and persisted_policy is not None:
         if persisted_policy[0] != recovered_open_external:
             raise RuntimeError(
@@ -253,21 +255,8 @@ def select_scheduled_window(
             "open_external": eff_open_ext,
             "compilation_policy": eff_policy,
         }
-    if parsed_persisted is not None:
-        st, dl, ann = parsed_persisted
-        is_valid_published_future = ann > 0 and st > ann and dl >= st
-        # Resume ONLY a legitimately pre-announced future window (`ann > 0 and st > ann`) or
-        # verified recovery window, preserving its original committed open_external/policy and announcement height!
-        if is_recovery or is_valid_published_future:
-            return {
-                "epoch": int(target_ep),
-                "commit_start_block": st,
-                "commit_deadline_block": dl,
-                "recovery": bool(is_recovery),
-                "announced_at_block": int(ann) if ann > 0 else 0,
-                "open_external": eff_open_ext,
-                "compilation_policy": eff_policy,
-            }
+    if parsed_persisted is not None and parsed_persisted[2] > 0:
+        raise RuntimeError(f"unverified_window_mirror:epoch={target_ep}")
     if is_recovery:
         raise RuntimeError(f"recovery_window_unavailable_for_sealed_epoch:{target_ep}")
     start_blk = max(int(current_block), int(finalized_block)) + max(1, int(lead_blocks))
@@ -420,7 +409,6 @@ def commit_or_load_scheduled_window(
         has_verified_recovery = (
             (sealed_window is not None)
             or (journal_window is not None)
-            or (parsed_p is not None and parsed_p[2] > 0 and parsed_p[0] > parsed_p[2])
         )
         head_blk = max(int(current_block), int(finalized_block))
 
@@ -474,6 +462,10 @@ def commit_or_load_scheduled_window(
                 network=str(network),
                 netuid=int(netuid),
             )
+        if parsed_p is not None and (parsed_p[2] > 0 or norm_req is not None) and not has_verified_recovery:
+            raise RuntimeError(f"unverified_window_mirror:epoch={target_ep}")
+        if require_explicit_recovery_policy and has_verified_recovery and recovered_open_external is None:
+            raise RuntimeError(f"recovery_missing_explicit_window_policy:epoch={target_ep}")
         # Common pre-INSERT gate covering BOTH `requested_window` AND scheduler (`requested_window=None`):
         # first publication without verified recovery evidence MUST pre-announce strictly in the future
         # (`commit_start_block >= max(current_block, finalized_block) + FUTURE_WINDOW_LEAD_BLOCKS`)!

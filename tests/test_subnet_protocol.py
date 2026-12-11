@@ -2199,11 +2199,11 @@ def test_r14_both_peers_paired_policy_two_bombs_window_resume_and_strict_journal
 
     # --- 3. Legitimately published future window & durable journal MUST resume after pre-seal abort! ---
     published_win = {"epoch": 5, "announced_at_block": 8_638_900, "commit_start_block": 8_638_902, "commit_deadline_block": 8_638_922}
-    resumed = select_scheduled_window(
-        target_ep=5, is_recovery=False, sealed_window=None, persisted_window=published_win,
-        finalized_block=8_639_000, current_block=8_639_005, isolated_worker_configured=True,
-    )
-    assert resumed["commit_start_block"] == 8_638_902 and resumed["commit_deadline_block"] == 8_638_922
+    with pytest.raises(RuntimeError, match="unverified_window_mirror"):
+        select_scheduled_window(
+            target_ep=5, is_recovery=False, sealed_window=None, persisted_window=published_win,
+            finalized_block=8_639_000, current_block=8_639_005, isolated_worker_configured=True,
+        )
     j_resumed = select_scheduled_window(
         target_ep=5, is_recovery=False, sealed_window=None, persisted_window=None,
         finalized_block=8_639_000, current_block=8_639_005, journal_window=(8_638_902, 8_638_922),
@@ -4293,10 +4293,16 @@ def test_r23_nonfrozen_cache_repair_stage_conflict_atomic_ddl_roster_journal_and
             sealed_window=None, journal_window=None, finalized_block=505, current_block=510,
             isolated_worker_configured=False, requested_window=(512, 532),
         )
-    # Direct runner (requested_window=None) AND scheduled sync adopt the EXACT SAME (500, 520)!
+    # An unsigned file is insufficient. A trusted seal authorizes recovery, then SQLite is primary.
+    with pytest.raises(RuntimeError, match="unverified_window_mirror"):
+        publish_or_load_live_epoch_window(
+            uni_dir, network="test", netuid=673, target_ep=5, is_recovery=False,
+            sealed_window=None, journal_window=None, finalized_block=505, current_block=510,
+            isolated_worker_configured=False,
+        )
     w_direct = publish_or_load_live_epoch_window(
-        uni_dir, network="test", netuid=673, target_ep=5, is_recovery=False,
-        sealed_window=None, journal_window=None, finalized_block=505, current_block=510,
+        uni_dir, network="test", netuid=673, target_ep=5, is_recovery=True,
+        sealed_window=(500, 520), journal_window=None, finalized_block=505, current_block=510,
         isolated_worker_configured=False, requested_window=None,
     )
     w_sync = publish_or_load_live_epoch_window(
@@ -4851,6 +4857,26 @@ def test_r26_partial_stage_recovery_int64_residual_empty_tip_single_read_mirror_
     vv.ref_wasm = dict(ref_wasm_map)
     bind_paired_validators([vo, vv], ps_dir)
 
+    # Crash before the first JSON write. Both durable copies must recover
+    # without consulting any miner, even if a miner has disappeared.
+    import scripts.run_live_testnet_round as runner
+    with monkeypatch.context() as mp:
+        def crash_before_mirror(*args, **kwargs):
+            raise OSError("mirror_unavailable")
+        mp.setattr(runner, "_atomic_write_json", crash_before_mirror)
+        with pytest.raises(OSError, match="mirror_unavailable"):
+            execute_dual_validator_consensus_round(
+                vo, vv, epoch=1, commit_start_block=200, deadline_block=220,
+                pinned_round=exp_rnd, drand_beacon=b1, reveals={ch_trusted: rv_trusted},
+                active_uids=[0, 1], active_hotkeys={0: "hk-0", 1: "hk-trusted"},
+            )
+    assert not (ps_dir / "paired_stage_journal_ep1.json").exists()
+    assert reconcile_runner_window_evidence(
+        ps_dir, 1, expected_network="test", expected_netuid=673,
+        expected_hotkeys={"val_owner_live.db": "hk-r26-owner", "val_val1_live.db": "hk-r26-val1"},
+    ) == (True, None, (200, 220))
+    rc_o["forbid"] = rc_v["forbid"] = True
+
     # Canonical path order: val_owner_live.db stages BEFORE val_val1_live.db -> crash right on Peer 2 stage!
     orig_v_stage = vv.stage_prepared_epoch
 
@@ -4871,6 +4897,27 @@ def test_r26_partial_stage_recovery_int64_residual_empty_tip_single_read_mirror_
     j_raw = json.loads(j_path.read_text(encoding="utf-8"))
     assert j_raw["entries"][str(db_o.resolve())]["mode"] == "fresh"
     assert j_raw["entries"][str(db_v.resolve())]["mode"] == "fresh"
+
+    # A syntactically valid JSON decision after a partial stage grants no rights.
+    forged = ps_dir / "paired_decision_ep1.json"
+    forged.write_text(json.dumps({
+        "epoch": 1, "commit_start_block": 200, "deadline_block": 220,
+        "epoch_manifest_digest": j_raw["epoch_manifest_digest"],
+        "peer_dbs": sorted([str(db_o.resolve()), str(db_v.resolve())]),
+    }))
+    with pytest.raises(RuntimeError, match="paired_decision_missing:trusted_record"):
+        vo.broadcast_staged_epoch(1, commit_start_block=200, commit_deadline_block=220)
+    assert vo._load_sealed_epoch(1)[1] == "ready"
+    forged.unlink()
+    for field, value in (("uid", 42), ("commit_hash", "0" * 64), ("cand_costs", [1]),
+                         ("parity_ok", 0), ("cand_fuel_sum", 1), ("ref_fuel_sum", 1)):
+        entry = json.loads(json.dumps(j_raw["entries"][str(db_v.resolve())]))
+        entry["summary"]["evaluations"][0][field] = value
+        with pytest.raises(ValueError, match="export_summary_(evaluation|receipt_fields)_mismatch"):
+            vv.import_journaled_preparation(
+                entry, epoch=1, commit_start_block=200, commit_deadline_block=220,
+                expected_manifest_digest=j_raw["epoch_manifest_digest"],
+            )
 
     # 1a. Runner preflight MUST succeed cleanly with `is_recovery=True` and `(200, 220)`!
     is_rec, s_win, j_win = reconcile_runner_window_evidence(
@@ -4924,6 +4971,7 @@ def test_r26_partial_stage_recovery_int64_residual_empty_tip_single_read_mirror_
             sealed_peer_parents={str(db_o.resolve()): (9, "aa" * 32)},
         )
 
+    j_path.unlink()  # lost mirror after partial staging
     # 1c. Restore Peer 2 staging, FORBID all chain commitment reads, and resume cleanly!
     vv.stage_prepared_epoch = orig_v_stage  # type: ignore[method-assign]
     rc_o["forbid"] = True
@@ -5017,7 +5065,7 @@ def test_r26_partial_stage_recovery_int64_residual_empty_tip_single_read_mirror_
     assert len(listed_w) == 1 and listed_w[0]["open_external"] is True
     assert listed_w[0]["compilation_policy"] == "isolated_worker_open_external"
 
-    # Delete SQLite DB -> mirror-only recovery with `isolated_worker_configured=False` MUST read each mirror
+    # Delete SQLite DB -> seal-backed recovery with `isolated_worker_configured=False` MUST read each mirror
     # AT MOST ONCE and PRESERVE original `open_external=True` & `compilation_policy`!
     wdb_m.unlink()
     ep_mir = m_dir / "sync_window_test_n673_ep5.json"
@@ -5033,8 +5081,8 @@ def test_r26_partial_stage_recovery_int64_residual_empty_tip_single_read_mirror_
     with monkeypatch.context() as mp:
         mp.setattr(Path, "read_text", _counting_read_text)
         w_rec = publish_or_load_live_epoch_window(
-            m_dir, network="test", netuid=673, target_ep=5, is_recovery=False,
-            sealed_window=None, journal_window=None, finalized_block=505, current_block=506,
+            m_dir, network="test", netuid=673, target_ep=5, is_recovery=True,
+            sealed_window=(w_pub["commit_start_block"], w_pub["commit_deadline_block"]), recovered_open_external=True, journal_window=None, finalized_block=505, current_block=506,
             isolated_worker_configured=False,
         )
     assert read_counts.get(ep_mir) == 1 and read_counts.get(lat_mir) == 1
@@ -5042,11 +5090,11 @@ def test_r26_partial_stage_recovery_int64_residual_empty_tip_single_read_mirror_
     with pytest.raises(RuntimeError, match="committed_open_external_window_requires_isolated_worker"):
         resolve_runner_host_compile_policy(w_rec, build_wrapper="")
 
-    # Also test `requested_window` path on mirror-only recovery preserves `open_external=True`!
+    # Also test `requested_window` path on seal-backed recovery preserves `open_external=True`!
     wdb_m.unlink()
     w_rec_req = publish_or_load_live_epoch_window(
-        m_dir, network="test", netuid=673, target_ep=5, is_recovery=False,
-        sealed_window=None, journal_window=None, finalized_block=505, current_block=506,
+        m_dir, network="test", netuid=673, target_ep=5, is_recovery=True,
+        sealed_window=(w_pub["commit_start_block"], w_pub["commit_deadline_block"]), recovered_open_external=True, journal_window=None, finalized_block=505, current_block=506,
         isolated_worker_configured=False,
         requested_window=(w_pub["commit_start_block"], w_pub["commit_deadline_block"]),
     )
@@ -5263,8 +5311,8 @@ def test_r27_mirror_policy_merge_open_window_all_paths_empty_tip_utf8_surrogate_
         encoding="utf-8",
     )
     w_merged = publish_or_load_live_epoch_window(
-        mg_dir, network="test", netuid=673, target_ep=5, is_recovery=False,
-        sealed_window=None, journal_window=None, finalized_block=505, current_block=506,
+        mg_dir, network="test", netuid=673, target_ep=5, is_recovery=True,
+        sealed_window=(500, 520), recovered_open_external=True, journal_window=None, finalized_block=505, current_block=506,
         isolated_worker_configured=False,
     )
     assert w_merged["open_external"] is True
@@ -6560,3 +6608,61 @@ def test_r30_authenticated_journal_unified_recovery_commit_policy_ledger_monoton
     assert res_lin["submit_result"]["success"] is True and lin_sub["n"] == 1
     assert bomb_attempts["n"] == 8  # Linear 2*4=8 (NOT quadratic 4*5/2 + 4 = 14)!
     assert len(res_lin["advances"]) == 1 and res_lin["advances"][0]["uid"] == 1
+
+
+def test_revoked_champion_loses_credit_after_restart(tmp_path, monkeypatch):
+    import hashlib
+
+    chain = CycleTitheChainClient(network="test", netuid=1, offline=True)
+    task = "rle_delta_codec"
+    cache = tmp_path / "cache"
+    config = dict(chain=chain, db_path=tmp_path / "credits.db", cache_dir=cache)
+    validator = CycleTitheValidator(**config)
+    keys = {0: "burn", 1: "a", 2: "b"}
+    for epoch in (1, 2):
+        miner = CycleTitheMiner(uid=epoch, hotkey=keys[epoch], chain=chain,
+                               strategy=f"honest_v{epoch}", cache_dir=cache)
+        commit, reveal = miner.prepare_and_commit(task, epoch=epoch, salt=f"s{epoch}", commit_block=epoch * 100)
+        result = validator.run_epoch(
+            epoch=epoch, drand_beacon=fetch_drand_beacon(offline=True, epoch_hint=epoch),
+            active_uids=list(keys), active_hotkeys=keys, reveals={commit.commit_hash: reveal}, dry_run=True,
+        )
+        if epoch == 1:
+            sha = result["advances"][0]["wasm_sha256"]
+            assert result["weights"]["1"] > 0
+            original = validator.meter.evaluate_candidate
+
+            def recheck(reference, candidate, *args, **kwargs):
+                if hashlib.sha256(candidate).hexdigest() == sha:
+                    return False, [], [], [], [], 0, 0, "parity_mismatch:fixture"
+                return original(reference, candidate, *args, **kwargs)
+
+            monkeypatch.setattr(validator.meter, "evaluate_candidate", recheck)
+    assert result["manifest_body"]["revoked_wasm"] == [[task, sha]]
+    assert result["weights"]["1"] == 0 and result["weights"]["2"] > 0
+    restarted = CycleTitheValidator(**config)
+    assert sha in restarted.paid_binaries[task]
+    assert [a.uid for a in restarted.history_advances] == [2]
+    assert restarted.history_advances == validator.history_advances
+
+
+def test_backdated_mirror_cannot_publish_even_with_recovery_flag(tmp_path):
+    import json
+    import pytest
+    from cycletithe.subnet.window import publish_or_load_live_epoch_window
+
+    (tmp_path / "sync_window.json").write_text(json.dumps({
+        "network": "test", "netuid": 673, "epoch": 1, "announced_at_block": 90,
+        "commit_start_block": 100, "commit_deadline_block": 110,
+    }))
+    for requested in (None, (100, 110)):
+        for recovery in (False, True):
+            with pytest.raises(RuntimeError, match="unverified_window_mirror"):
+                publish_or_load_live_epoch_window(
+                    tmp_path, network="test", netuid=673, target_ep=1, is_recovery=recovery,
+                    sealed_window=None, journal_window=None, finalized_block=245, current_block=250,
+                    isolated_worker_configured=True, requested_window=requested,
+                )
+    import sqlite3
+    with sqlite3.connect(tmp_path / "scheduled_windows.db") as conn:
+        assert conn.execute("SELECT count(*) FROM sqlite_master WHERE name='scheduled_windows'").fetchone() == (0,)

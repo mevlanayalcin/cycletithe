@@ -305,6 +305,22 @@ def validate_kernel_source(kernel_bytes: bytes, max_patch_bytes: int = 32_768) -
     # Strip Rust comments outside string literals first so inline comments (`include_str/**/!`)
     # cannot split banned tokens and comments containing benign words do not false-positive.
     stripped = strip_rust_comments(kernel_bytes)
+    # A use-tree is delimited by its terminating semicolon, independent of
+    # whitespace, nesting, leading ::, and raw identifiers. Inspect identifiers
+    # conservatively even in malformed trees. Never allow a wildcard macro import.
+    forbidden_imports = {
+        "include", "include_bytes", "include_str", "option_env", "env", "file",
+        "line", "column", "module_path", "asm", "global_asm", "concat_bytes", "*",
+    }
+    in_use = False
+    for token in re.finditer(r"\w+|[;*]", stripped):
+        name = token.group()
+        if name == ";":
+            in_use = False
+        elif name == "use":
+            in_use = True
+        elif in_use and name in forbidden_imports:
+            raise SandboxSecurityError("banned_construct:host_macro_path_or_import")
     for label, pattern in BANNED_KERNEL_PATTERNS:
         if pattern.search(stripped):
             raise SandboxSecurityError(f"banned_construct:{label}")

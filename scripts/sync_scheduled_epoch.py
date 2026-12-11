@@ -89,7 +89,7 @@ def _load_db_epochs(
                 receipt_json=rj,
                 deadline_block_col=dl_col if has_dl_col else _UNSET,
                 legacy_cutoff=legacy_cutoff,
-                require_usable_window=(raw_st not in TERMINAL_SUBMISSION_STATUSES),
+                require_usable_window=(int(ep) > legacy_cutoff or raw_st not in TERMINAL_SUBMISSION_STATUSES),
                 expected_netuid=expected_netuid,
                 expected_execution_mode=expected_execution_mode,
                 expected_burn_uid=expected_burn_uid,

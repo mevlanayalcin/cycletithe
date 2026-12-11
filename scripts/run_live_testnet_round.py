@@ -47,6 +47,7 @@ from cycletithe.subnet.validator import (
     default_state_dir,
     load_db_stage_attestation,
     parse_stage_journal_header,
+    snapshot_stage_journal,
     record_paired_stage_attestations,
     validate_db_cutoff_and_identity,
     verify_sealed_receipt_window,
@@ -141,14 +142,16 @@ def execute_dual_validator_consensus_round(
     # BEFORE either validator scores, and ALWAYS score with `forbid_http_reveal_fetch=True` and
     # `preimage_cache_dir=None` so BOTH peers see the EXACT same available/unavailable outcome
     # (even when caller supplies a partial `reveals` dict or disk caches mutate concurrently!).
+    snapshot = snapshot_stage_journal(journal_path, epoch, peer_db_list)
+    unsealed = {v for v in (v_owner, v_val1) if v._load_sealed_epoch(epoch) is None}
+    if snapshot is None and any(load_db_stage_attestation(v.db_path, epoch) for v in unsealed):
+        raise RuntimeError("missing_attested_stage_payload")
     frozen_reveals: dict[str, Any]
     if reveals is not None:
         # Deep-copy EVERY payload value up front so neither caller nor peer 1 can mutate
         # RevealPayload fields between the two independent preparations!
         frozen_reveals = {str(k).strip().lower(): copy.deepcopy(v) for k, v in reveals.items()}
-    elif not journal_path.exists() and (
-        v_owner._load_sealed_epoch(epoch) is None or v_val1._load_sealed_epoch(epoch) is None
-    ):
+    elif snapshot is None and unsealed:
         attempt = 0
         while True:
             try:
@@ -186,8 +189,8 @@ def execute_dual_validator_consensus_round(
     def _prepare_with_strike_retry(val_obj: CycleTitheValidator) -> dict[str, Any]:
         # If this peer is unsealed and a pre-stage journal exists for this epoch, import & verify
         # strictly (propagating any journal corruption/mismatch fail-closed; NEVER silently re-reading miners).
-        if val_obj._load_sealed_epoch(epoch) is None and journal_path.exists():
-            jdata = json.loads(journal_path.read_text(encoding="utf-8"))
+        if val_obj in unsealed and snapshot is not None:
+            jdata = snapshot
             jst, jdl, top_dig, j_entries = parse_stage_journal_header(
                 jdata, target_ep=int(epoch), journal_file=journal_path
             )
@@ -269,6 +272,17 @@ def execute_dual_validator_consensus_round(
         # Atomically persist trusted SQLite pre-stage attestations on BOTH peers BEFORE writing
         # the mutable journal JSON (so an unauthenticated journal file can NEVER authorize recovery!)
         if any(p._load_sealed_epoch(epoch) is None for p, _ in ordered_peers):
+            journal_entries = {
+                str(peer_val.db_path.resolve()): peer_val.export_prepared_journal_entry(pid)
+                for peer_val, pid in ordered_peers
+            }
+            recovery_payload = {
+                "epoch": int(epoch),
+                "commit_start_block": int(commit_start_block),
+                "deadline_block": int(deadline_block),
+                "epoch_manifest_digest": owner_digest,
+                "entries": journal_entries,
+            }
             record_paired_stage_attestations(
                 [v_owner, v_val1],
                 epoch=int(epoch),
@@ -277,22 +291,10 @@ def execute_dual_validator_consensus_round(
                 epoch_manifest_digest=owner_digest,
                 open_external=bool(prep_owner["manifest_body"]["open_external"]),
                 burn_uid=int(prep_owner["manifest_body"]["burn_uid"]),
+                recovery_payload=snapshot or recovery_payload,
                 paired_lock_grant=lock_grant,
             )
-            journal_entries = {
-                str(peer_val.db_path.resolve()): peer_val.export_prepared_journal_entry(pid)
-                for peer_val, pid in ordered_peers
-            }
-            _atomic_write_json(
-                journal_path,
-                {
-                    "epoch": int(epoch),
-                    "commit_start_block": int(commit_start_block),
-                    "deadline_block": int(deadline_block),
-                    "epoch_manifest_digest": owner_digest,
-                    "entries": journal_entries,
-                },
-            )
+            _atomic_write_json(journal_path, snapshot or recovery_payload)
         for peer_val, pid in ordered_peers:
             peer_val.stage_prepared_epoch(
                 pid,

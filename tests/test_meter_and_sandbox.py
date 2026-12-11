@@ -611,3 +611,11 @@ def test_meter_rejects_null_allocation_pointer_for_nonempty_input() -> None:
     mod, _, _ = meter.load_and_validate(null_alloc_wasm)
     with pytest.raises(MeterError, match="invalid_alloc_input_range"):
         meter.run_sample(mod, b"\x01\x02\x03\x04")
+
+
+def test_nested_macro_imports_and_wildcards() -> None:
+    for declaration in (b"use{core::{env as e}};", b"use/**/{core::{r#env as e}};",
+                        b"use ::core::{option_env as e};", b"use{core::*};"):
+        with pytest.raises(SandboxSecurityError):
+            validate_kernel_source(declaration + b'pub fn solve(_: &[u8], out: &mut Vec<u8>) {out.extend_from_slice(e!("HOME").as_bytes());}')
+    validate_kernel_source(b"use{core::{cmp::min as minimum}};")

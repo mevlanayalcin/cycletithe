@@ -111,6 +111,7 @@ class FrontierAdvance:
     mean_log_gain: float
     mean_speedup: float
     bounty_weight: float | None = None
+    wasm_sha256: str = ""  # Unavailable for legacy receipts
 
 
 @dataclass
@@ -692,6 +693,7 @@ def score_epoch_deltas(
                     commit_block=ev.commit_block,
                     commit_hash=ev.commit_hash,
                     artifact_hash=ev.artifact_hash,
+                    wasm_sha256=ev.wasm_hash,
                     prev_frontier=float(running_frontier_dec),
                     new_frontier=float(ev_gain_dec),
                     delta=float(raw_delta_dec),
