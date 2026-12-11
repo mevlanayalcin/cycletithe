@@ -6630,8 +6630,8 @@ def test_r30_authenticated_journal_unified_recovery_commit_policy_ledger_monoton
     assert len(res_lin["advances"]) == 1 and res_lin["advances"][0]["uid"] == 1
 
 
-def test_revoked_champion_loses_credit_after_restart(tmp_path, monkeypatch):
-    import hashlib
+def test_revoked_champion_loses_credit_after_restart(tmp_path):
+    from cycletithe.scoring import derive_epoch_seed
 
     chain = CycleTitheChainClient(network="test", netuid=1, offline=True)
     task = "rle_delta_codec"
@@ -6639,10 +6639,21 @@ def test_revoked_champion_loses_credit_after_restart(tmp_path, monkeypatch):
     config = dict(chain=chain, db_path=tmp_path / "credits.db", cache_dir=cache)
     validator = CycleTitheValidator(**config)
     keys = {0: "burn", 1: "a", 2: "b"}
+    spec = validator.tasks[task]
+    # A concrete regression fixture: the compiled winner computes correctly
+    # in the first batch but returns an empty output for one later input.
+    def first_words(epoch):
+        sig = fetch_drand_beacon(offline=True, epoch_hint=epoch)["signature"]
+        return [int.from_bytes(x[:8], "little") for x in spec.generate_inputs(derive_epoch_seed(sig, task), 12)]
+    marker = next(w for w in first_words(2) if w not in first_words(1))
+    candidate = (spec.task_dir / "miners/honest_v1.rs").read_text().replace(
+        "let mut pos = 8usize;", f"if cur as u64 == {marker}u64 {{ return; }} let mut pos = 8usize;"
+    ).encode()
     for epoch in (1, 2):
         miner = CycleTitheMiner(uid=epoch, hotkey=keys[epoch], chain=chain,
-                               strategy=f"honest_v{epoch}", cache_dir=cache)
-        commit, reveal = miner.prepare_and_commit(task, epoch=epoch, salt=f"s{epoch}", commit_block=epoch * 100)
+                               strategy="copier" if epoch == 1 else "honest_v2", cache_dir=cache)
+        commit, reveal = miner.prepare_and_commit(task, epoch=epoch, salt=f"s{epoch}", commit_block=epoch * 100,
+                                                  copied_kernel=candidate if epoch == 1 else None)
         result = validator.run_epoch(
             epoch=epoch, drand_beacon=fetch_drand_beacon(offline=True, epoch_hint=epoch),
             active_uids=list(keys), active_hotkeys=keys, reveals={commit.commit_hash: reveal}, dry_run=True,
@@ -6650,14 +6661,6 @@ def test_revoked_champion_loses_credit_after_restart(tmp_path, monkeypatch):
         if epoch == 1:
             sha = result["advances"][0]["wasm_sha256"]
             assert result["weights"]["1"] > 0
-            original = validator.meter.evaluate_candidate
-
-            def recheck(reference, candidate, *args, **kwargs):
-                if hashlib.sha256(candidate).hexdigest() == sha:
-                    return False, [], [], [], [], 0, 0, "parity_mismatch:fixture"
-                return original(reference, candidate, *args, **kwargs)
-
-            monkeypatch.setattr(validator.meter, "evaluate_candidate", recheck)
     assert result["manifest_body"]["revoked_wasm"] == [[task, sha]]
     assert result["weights"]["1"] == 0 and result["weights"]["2"] > 0
     restarted = CycleTitheValidator(**config)
@@ -6686,3 +6689,74 @@ def test_backdated_mirror_cannot_publish_even_with_recovery_flag(tmp_path):
     import sqlite3
     with sqlite3.connect(tmp_path / "scheduled_windows.db") as conn:
         assert conn.execute("SELECT count(*) FROM sqlite_master WHERE name='scheduled_windows'").fetchone() == (0,)
+
+
+def test_legacy_unpaid_archive_recovers_without_invalid_revocation(tmp_path):
+    import hashlib
+    import sqlite3
+    from cycletithe.sandbox import compile_kernel_to_wasm
+
+    task = "rle_delta_codec"
+    cache = tmp_path / "cache"
+    chain = CycleTitheChainClient(network="test", netuid=673, offline=True)
+    src, db = tmp_path / "schema.db", tmp_path / "legacy.db"
+    base = CycleTitheValidator(chain=chain, db_path=src, cache_dir=cache)
+    spec = base.tasks[task]
+    wasm = compile_kernel_to_wasm(spec.task_dir, (spec.task_dir / "miners/adversary_wrong.rs").read_bytes(),
+                                  cache_dir=cache, allow_host_fallback=True)
+    sha = hashlib.sha256(wasm).hexdigest()
+    # A copied database with the same schema, legacy receipts and no explicit paid row.
+    with sqlite3.connect(src) as original, sqlite3.connect(db) as copy:
+        original.backup(copy)
+        copy.execute("UPDATE meta SET value='4' WHERE key='legacy_manifest_cutoff_epoch'")
+        for epoch in range(1, 5):
+            copy.execute("INSERT INTO epochs(epoch, receipt_json, submission_status) VALUES (?, '{}', 'submitted')", (epoch,))
+        copy.execute("INSERT INTO champion_archive VALUES (?,?,?,?)", (task, sha, 4, wasm))
+        assert not copy.execute("SELECT 1 FROM paid_binaries").fetchone()
+    config = dict(chain=chain, db_path=db, cache_dir=cache)
+    validator = CycleTitheValidator(**config)
+    # Hydration normally promotes legacy archive hashes. Also cover an
+    # explicitly uncredited archive before settlement.
+    assert sha in validator.paid_binaries[task]
+    validator.paid_binaries[task].remove(sha)
+    result = validator.run_epoch(epoch=5, drand_beacon=fetch_drand_beacon(offline=True, epoch_hint=5),
+                                 active_uids=[0], active_hotkeys={0: "burn"}, reveals={}, dry_run=True)
+    assert result["manifest_body"]["revoked_wasm"] == []
+    assert result["manifest_body"]["archive_hashes"][task] == []
+    assert CycleTitheValidator(**config)._hydrated_parent_epoch == 5
+
+
+def test_signed_failure_codes_from_real_wasm_and_scoring(tmp_path):
+    import re
+    from cycletithe.subnet.validator import _hash_manifest_body, _seal_receipt_fields
+
+    task = "rle_delta_codec"
+    chain = CycleTitheChainClient(network="test", netuid=673, offline=True)
+    validator = CycleTitheValidator(chain=chain, db_path=tmp_path / "codes.db", cache_dir=tmp_path / "cache")
+    keys = {0: "burn", 1: "first", 2: "duplicate", 3: "trap", 4: "absent"}
+    reveals = {}
+    for uid in (1, 2, 3, 4):
+        miner = CycleTitheMiner(uid=uid, hotkey=keys[uid], chain=chain, strategy="copier", cache_dir=tmp_path / "cache")
+        filename = "adversary_memory_bomb.rs" if uid == 3 else "honest_v1.rs"
+        source = (validator.tasks[task].task_dir / "miners" / filename).read_bytes()
+        c, r = miner.prepare_and_commit(task, epoch=1, salt=str(uid), commit_block=100 + uid, copied_kernel=source)
+        if uid != 4:
+            reveals[c.commit_hash] = r
+    receipt = validator.run_epoch(epoch=1, drand_beacon=fetch_drand_beacon(offline=True, epoch_hint=1),
+                                  active_uids=list(keys), active_hotkeys=keys, reveals=reveals, dry_run=True)
+    fields = {k: receipt[k] for k in ("evaluations", "rejections", "w_burn")}
+    codes = {r["uid"]: r["reason"] for r in fields["rejections"]}
+    assert codes[2] == "below_frontier_or_tick" and codes[4] == "missing_reveal"
+    assert codes[3] in {"wasm_trap", "memory_trap"}
+    for row in fields["evaluations"]:
+        assert row["reject_reason"] == codes.get(row["uid"], "")
+    assert all(re.fullmatch("[a-z0-9_]+", code) for code in codes.values())
+    assert _hash_manifest_body(fields) == receipt["manifest_body"]["receipt_fields_sha256"]
+    for suffix in (": temporary directory A", ": other host B"):
+        diagnostic = _seal_receipt_fields(
+            [{"reject_reason": "wasm_trap" + suffix}],
+            [{"reason": "cooldown_active"}, {"reason": "previously_paid_binary"},
+             {"reason": "wasm_trap" + suffix}, {"reason": "tail_regression:-0.7"}], 1.0)
+        assert diagnostic["evaluations"] == [{"reject_reason": "wasm_trap"}]
+        assert [r["reason"] for r in diagnostic["rejections"]] == [
+            "cooldown_active", "previously_paid_binary", "wasm_trap", "tail_regression"]

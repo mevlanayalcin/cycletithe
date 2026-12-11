@@ -78,7 +78,7 @@ Any parity failure, trap, missing reveal, commit mismatch, or tail regression tr
 | **Epoch retry / restart drift** | Sealed atomic SQLite commit before broadcast + full-precision storage + non-destructive `dry_run` | Retries & restarts produce identical `u16` wire vectors |
 | **SSRF / unbounded reveal DoS** | Authenticated Axon IP allowlist (public IPs only) + `trust_env=False` + `64 KiB` streaming cap | Private/oversized responses rejected safely |
 | **Cooldown evasion / UID hijack** | Hotkey-keyed `blocked_through_epoch = e + 2` checked before compile + hotkey-keyed ledger | Full 2-epoch block; new UID owners never inherit penalties or credits |
-| **Stagnant rent extraction** | `0.97^age` decay + `S_target = 2.0` reserve target to `UID 0` | Stale weights decay monotonically (`>96.6%` by Ep 100) |
+| **Stagnant rent extraction** | `0.97^age` decay + `S_target = 2.0` reserve target to `UID 0` | At epoch 100 the simulated UID 0 reserve weight is `0.966694`. The decay multiplier over 100 epochs is `0.97^100`. |
 
 ### Paired settlement and recovery
 

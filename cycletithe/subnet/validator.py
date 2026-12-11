@@ -1845,6 +1845,23 @@ def _normalize_terminal_outcome(raw: str | Exception) -> str:
     return cleaned or "rejected"
 
 
+def _seal_receipt_fields(evaluations: list[dict], rejections: list[dict], reserve: float) -> dict:
+    """Canonicalize every reason at the last boundary before signing.
+
+    Normalize copies once for both the exported summary and the digest. On read
+    the validator hashes the stored fields verbatim, so edits are never silently
+    normalized away.
+    """
+    return {
+        "evaluations": [
+            {**r, "reject_reason": _normalize_terminal_outcome(r["reject_reason"]) if r["reject_reason"] else ""}
+            for r in evaluations
+        ],
+        "rejections": [{**r, "reason": _normalize_terminal_outcome(r["reason"])} for r in rejections],
+        "w_burn": round(reserve, 6),
+    }
+
+
 def default_state_dir() -> Path:
     env_dir = os.environ.get("CYCLETITHE_STATE_DIR", "").strip()
     if env_dir:
@@ -3910,7 +3927,7 @@ class CycleTitheValidator:
                     contract=tspec.contract,
                     ref_stats=ref_stats_by_task[tid],
                 )
-                if not ch_ok and str(ch_err).startswith((
+                if sha in work_paid_binaries[tid] and not ch_ok and str(ch_err).startswith((
                     "parity_mismatch:", "wasm_trap:", "memory_trap:", "fuel_cap_exceeded",
                     "invalid_output_length:", "invalid_output_bounds:", "invalid_alloc_",
                 )):
@@ -4249,11 +4266,7 @@ class CycleTitheValidator:
                 task_bounty_weight=tspec.bounty_weight,
                 burn_uid=self.burn_uid,
             )
-            # Scoring reports include human-readable float tails. Preserve
-            # structured numbers separately, never hash presentation strings.
-            rej = paid_rejects + [
-                {**r, "reason": _normalize_terminal_outcome(r["reason"])} for r in rej
-            ]
+            rej = paid_rejects + rej
             work_prior_frontiers[tid] = new_f
             # Sync final adjudicated outcomes back onto eval_rows
             adv_hashes = {a.commit_hash for a in advs}
@@ -4341,6 +4354,7 @@ class CycleTitheValidator:
             for u in sorted_uids
             if u != self.burn_uid and canon_weights[u] > 0.0 and active_hotkeys and u in active_hotkeys
         }
+        receipt_fields = _seal_receipt_fields(eval_rows, epoch_rejections, w_burn)
         manifest_body = {
             "netuid": self.chain.netuid,
             "execution_mode": self.execution_mode,
@@ -4357,9 +4371,7 @@ class CycleTitheValidator:
             "cost_matrix": cost_matrix,
             "advances": adv_dicts,
             "revoked_wasm": [list(pair) for pair in sorted(revoked)],
-            "receipt_fields_sha256": _hash_manifest_body({
-                "evaluations": eval_rows, "rejections": epoch_rejections, "w_burn": round(w_burn, 6),
-            }),
+            "receipt_fields_sha256": _hash_manifest_body(receipt_fields),
             "weights": rounded_weights,
             "u16_weights": {"uids": u16_uids, "values": u16_vals},
             "rewarded_uid_hotkeys": rewarded_uid_hotkeys,
@@ -4382,12 +4394,10 @@ class CycleTitheValidator:
             "epoch_manifest_digest": epoch_manifest_digest,
             "manifest_body": manifest_body,
             "cost_matrix": cost_matrix,
-            "w_burn": round(w_burn, 6),
+            **receipt_fields,
             "weights": rounded_weights,
             "u16_weights": {"uids": u16_uids, "values": u16_vals},
             "advances": adv_dicts,
-            "rejections": epoch_rejections,
-            "evaluations": eval_rows,
             "submit_result": {"ready": True},
         }
 
