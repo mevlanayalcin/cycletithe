@@ -2,8 +2,9 @@
   "network": "finney_testnet",
   "endpoint": "wss://test.finney.opentensor.ai:443",
   "netuid": 673,
-  "generated_at_utc": "2026-12-07T11:53:15Z",
-  "block": 8608508,
+  "execution_topology": "two_validator_hotkeys_separate_clients_cold_caches_single_operator_host",
+  "generated_at_utc": "2026-12-11T17:10:03Z",
+  "block": 8638779,
   "subnet_info": "SubnetInfo(netuid=673, tempo=360, burn=\u03c40.000500000, neuron_count=5, state=<SubnetLifecycleState.STARTED: 'started'>, pool_emission_enabled=True)",
   "metagraph": [
     {
@@ -11,11 +12,12 @@
       "hotkey": "5ECa2JRiN7DztkwxjTpzEVcmy9qBAZdK6fUG3UX1Tt6HH84D",
       "coldkey": "5DCUfYZRNmVkZtdSu8xoKGaUrnEvY2aavp2yacdBpKRJbaJi",
       "validator_permit": true,
-      "total_stake": "3,433.513273023\u03b1\u2086\u2087\u2083",
-      "emission": 295015002694,
-      "incentive": 65535,
-      "dividends": 65452,
-      "last_update": 8608503,
+      "chain_active": true,
+      "total_stake": "13,321.240477423\u03b1\u2086\u2087\u2083",
+      "emission": 201452602659,
+      "incentive": 24075,
+      "dividends": 65370,
+      "last_update": 8638774,
       "axon_endpoint": ""
     },
     {
@@ -23,9 +25,10 @@
       "hotkey": "5DUd5iusjRrEPJr18FQnfBEXTGSASieHLyajN7RiQfY7tDHC",
       "coldkey": "5Dw53pAphCU5EPFcV2uFyXtBmag21Qd42GLbWf4sSGH71hFb",
       "validator_permit": true,
-      "total_stake": "2,583.310303198\u03b1\u2086\u2087\u2083",
-      "emission": 0,
-      "incentive": 0,
+      "chain_active": false,
+      "total_stake": "6,155.238399085\u03b1\u2086\u2087\u2083",
+      "emission": 73670573508,
+      "incentive": 32709,
       "dividends": 0,
       "last_update": 8596626,
       "axon_endpoint": "http://94.237.97.125:8091"
@@ -35,21 +38,23 @@
       "hotkey": "5EeEUjZdkc7H3nMU7iKQSNVp1JtrKBEcT9cKfcWcnR3fzsMR",
       "coldkey": "5GvDsNHrTuGDHKQDSHbArAYncWXvEQWoC4tDuUjbp7LuYXVB",
       "validator_permit": true,
-      "total_stake": "60.759774870\u03b1\u2086\u2087\u2083",
-      "emission": 186644466,
+      "chain_active": true,
+      "total_stake": "105.016652139\u03b1\u2086\u2087\u2083",
+      "emission": 371157004,
       "incentive": 0,
-      "dividends": 82,
-      "last_update": 8608506,
+      "dividends": 164,
+      "last_update": 8638777,
       "axon_endpoint": ""
     },
     {
       "uid": 3,
       "hotkey": "5CHxAPJJCwU2yuMD52jMeDcxDAy6WtA5NW7qmZZCngAgbMy7",
       "coldkey": "5DAiY3Qbrr8tFsDraeWNGzXF6R4THGymdeJEtbd5mhmGxaS8",
-      "validator_permit": false,
-      "total_stake": "0.000000000\u03b1\u2086\u2087\u2083",
-      "emission": 0,
-      "incentive": 0,
+      "validator_permit": true,
+      "chain_active": false,
+      "total_stake": "502.797723136\u03b1\u2086\u2087\u2083",
+      "emission": 19707313933,
+      "incentive": 8750,
       "dividends": 0,
       "last_update": 8607409,
       "axon_endpoint": "http://94.237.97.125:8093"
@@ -59,6 +64,7 @@
       "hotkey": "5CcT4sKq4dzdAeZ33TZLLydKrGpvDvt2B276hw8YrWNTFixN",
       "coldkey": "5CV1DFKqNii2cTZwC2g413SmsHVWkN1snGu6PjDPr1G3jgLE",
       "validator_permit": false,
+      "chain_active": false,
       "total_stake": "0.000000000\u03b1\u2086\u2087\u2083",
       "emission": 0,
       "incentive": 0,
@@ -67,16 +73,30 @@
       "axon_endpoint": "http://94.237.97.125:8094"
     }
   ],
-  "onchain_weights_current": "{0: {0: 0.39953533936112473, 1: 0.43378254941156225, 3: 0.16668211122731305}, 2: {0: 0.39953533936112473, 1: 0.43378254941156225, 3: 0.16668211122731305}}",
+  "onchain_weights_current": "{0: {0: 0.3673620155215878, 1: 0.4991203418100395, 3: 0.13351764266837268}, 2: {0: 0.3673620155215878, 1: 0.4991203418100395, 3: 0.13351764266837268}}",
   "timelocked_weight_commits_count": 2,
-  "epoch": 2,
-  "commit_deadline_block": 8608501,
-  "drand_beacon": {
-    "round": 34613646,
-    "randomness": "004d9935f93510b25937d20817f411a1f14d60f39f32fbfbb45f017a39ae8929",
-    "signature": "b8b2aa9f89c140c3e1d12bf70ac7df6c6befc81be4abf6306afda0dfe4ba413026a8ccb20199f7d0305da518e999f012",
-    "source": "drand_quicknet_pinned"
+  "epoch": 4,
+  "commit_start_block": 8638755,
+  "commit_deadline_block": 8638769,
+  "commit_deadline_block_hash": "0xd24b5765c14b4aca1509926c5071be16413c2c222256bc7ad328d6cc0e72a7de",
+  "commit_deadline_timestamp_s": 1797008844.0,
+  "pre_deadline_425_probe": {
+    "commit_hash": "5f371cf53341bcdfa5e1fec23e3e937b7724e2d1c7d3d9b10f5334c1a6c3f2e0",
+    "port": 8091,
+    "observed_finalized_block": 8638764,
+    "deadline_block": 8638769,
+    "status_code": 425,
+    "detail": "{\"detail\":\"preimage_locked_until_block:8638769\"}"
   },
+  "drand_beacon": {
+    "round": 34735170,
+    "randomness": "e3c263fb7c2227ab7a9ee5d719277156bad80d3a5399ecbc6f313d55d8f7b44c",
+    "signature": "a10117e6c477b1e88a156c457176f944a1eb0e21962817506770f4ca78e0de9ac57b0ac63f0357da5ec1dc06c3329f80",
+    "source": "drand_quicknet_pinned_bls",
+    "bls_verified": true,
+    "published_at_s": 1797008874
+  },
+  "epoch_manifest_digest": "30ff51a4e43592ed854af8cb0c7575101c97970149d3f2723b8660f60c47f0ac",
   "axon_registrations": {
     "miner1": {
       "uid": 1,
@@ -84,8 +104,8 @@
       "strategy": "honest_v1",
       "endpoint": "http://94.237.97.125:8091",
       "success": true,
-      "extrinsic_id": "8608448-0005",
-      "block_hash": "0x68a3e20810dff460097d40d9ab82aeb30a78de9b45dd60539fae3aa565f8fc36",
+      "extrinsic_id": "8638756-0010",
+      "block_hash": "0x4d6a21a428b284a5756246665ad621099ba012f5e69f19ef8aa910cc99689e59",
       "error": null
     },
     "miner2": {
@@ -94,8 +114,8 @@
       "strategy": "honest_v2",
       "endpoint": "http://94.237.97.125:8093",
       "success": true,
-      "extrinsic_id": "8608451-0005",
-      "block_hash": "0x1fd67b40ae6d4230eeec81b475c3703ba27702730185a06f9a5cecb277fe9d4b",
+      "extrinsic_id": "8638759-0006",
+      "block_hash": "0x2d4337a21bb988af4ec5f7ce8037fe9238cf67158077a68a871efddb0392e43b",
       "error": null
     },
     "adversary": {
@@ -104,8 +124,8 @@
       "strategy": "overfitter",
       "endpoint": "http://94.237.97.125:8094",
       "success": true,
-      "extrinsic_id": "8608454-0006",
-      "block_hash": "0x419cf55c6a76f036eaf454797c998b0ebbea875f582060a534ceedc5af106ea5",
+      "extrinsic_id": "8638762-0006",
+      "block_hash": "0x91ddeaa1370469644559a88bd2d80601b103e4a81a5f8bc68ae8a0bb09a8c595",
       "error": null
     }
   },
@@ -116,59 +136,11 @@
       "hotkey": "5DUd5iusjRrEPJr18FQnfBEXTGSASieHLyajN7RiQfY7tDHC",
       "strategy": "honest_v1",
       "task_id": "int4_kv_cache_dequant",
-      "epoch": 2,
-      "commit_hash": "728b1befee93e56dc19571edf228419a925b9bbca54f721e6ddfa9b54b328f0e",
-      "wire_data": "ct1|4|2|728b1befee93e56dc19571edf228419a925b9bbca54f721e6ddfa9b54b328f0e",
+      "epoch": 4,
+      "commit_hash": "5f371cf53341bcdfa5e1fec23e3e937b7724e2d1c7d3d9b10f5334c1a6c3f2e0",
+      "wire_data": "ct1|4|4|5f371cf53341bcdfa5e1fec23e3e937b7724e2d1c7d3d9b10f5334c1a6c3f2e0",
       "wire_bytes": 72,
-      "onchain_block": 8608457
-    },
-    {
-      "miner": "miner1",
-      "uid": 1,
-      "hotkey": "5DUd5iusjRrEPJr18FQnfBEXTGSASieHLyajN7RiQfY7tDHC",
-      "strategy": "honest_v1",
-      "task_id": "int8_quant_dot",
-      "epoch": 2,
-      "commit_hash": "801d91e12d419a0f8a8c731a95c7eaee1dca42b063a411c20f2b3ed47bf1d72b",
-      "wire_data": "ct1|0|2|801d91e12d419a0f8a8c731a95c7eaee1dca42b063a411c20f2b3ed47bf1d72b",
-      "wire_bytes": 72,
-      "onchain_block": 8608460
-    },
-    {
-      "miner": "miner1",
-      "uid": 1,
-      "hotkey": "5DUd5iusjRrEPJr18FQnfBEXTGSASieHLyajN7RiQfY7tDHC",
-      "strategy": "honest_v1",
-      "task_id": "json_ndjson_scan",
-      "epoch": 2,
-      "commit_hash": "54093acebd261bd9458c9442ee43767e6e347e1061f9c364c2b5516161598b27",
-      "wire_data": "ct1|1|2|54093acebd261bd9458c9442ee43767e6e347e1061f9c364c2b5516161598b27",
-      "wire_bytes": 72,
-      "onchain_block": 8608463
-    },
-    {
-      "miner": "miner1",
-      "uid": 1,
-      "hotkey": "5DUd5iusjRrEPJr18FQnfBEXTGSASieHLyajN7RiQfY7tDHC",
-      "strategy": "honest_v1",
-      "task_id": "merkle_blake3_batch",
-      "epoch": 2,
-      "commit_hash": "8db8abbb64e48bcda9f9cb287eb9e5ec60ea56b26d9a76992f73e9cf2dbb9262",
-      "wire_data": "ct1|2|2|8db8abbb64e48bcda9f9cb287eb9e5ec60ea56b26d9a76992f73e9cf2dbb9262",
-      "wire_bytes": 72,
-      "onchain_block": 8608466
-    },
-    {
-      "miner": "miner1",
-      "uid": 1,
-      "hotkey": "5DUd5iusjRrEPJr18FQnfBEXTGSASieHLyajN7RiQfY7tDHC",
-      "strategy": "honest_v1",
-      "task_id": "rle_delta_codec",
-      "epoch": 2,
-      "commit_hash": "5b1797618f29633d4bd99aac81fef12f8afe053c1f9f68f846b3293bd33afb4e",
-      "wire_data": "ct1|3|2|5b1797618f29633d4bd99aac81fef12f8afe053c1f9f68f846b3293bd33afb4e",
-      "wire_bytes": 72,
-      "onchain_block": 8608469
+      "onchain_block": 8638765
     },
     {
       "miner": "miner2",
@@ -176,59 +148,11 @@
       "hotkey": "5CHxAPJJCwU2yuMD52jMeDcxDAy6WtA5NW7qmZZCngAgbMy7",
       "strategy": "honest_v2",
       "task_id": "int4_kv_cache_dequant",
-      "epoch": 2,
-      "commit_hash": "f0ed83b4561250e733f05c6db0dd2dcb3ece4608891203fc66fcef8ea95bd6e0",
-      "wire_data": "ct1|4|2|f0ed83b4561250e733f05c6db0dd2dcb3ece4608891203fc66fcef8ea95bd6e0",
+      "epoch": 4,
+      "commit_hash": "00d1c222468728d20a54345e5655a6c12f080cedde736c79a0ba48f7fc3168f2",
+      "wire_data": "ct1|4|4|00d1c222468728d20a54345e5655a6c12f080cedde736c79a0ba48f7fc3168f2",
       "wire_bytes": 72,
-      "onchain_block": 8608472
-    },
-    {
-      "miner": "miner2",
-      "uid": 3,
-      "hotkey": "5CHxAPJJCwU2yuMD52jMeDcxDAy6WtA5NW7qmZZCngAgbMy7",
-      "strategy": "honest_v2",
-      "task_id": "int8_quant_dot",
-      "epoch": 2,
-      "commit_hash": "d9e2798504458fb63930dc1d31451210e4a62f69879ae3ae22b3c57119bde610",
-      "wire_data": "ct1|0|2|d9e2798504458fb63930dc1d31451210e4a62f69879ae3ae22b3c57119bde610",
-      "wire_bytes": 72,
-      "onchain_block": 8608475
-    },
-    {
-      "miner": "miner2",
-      "uid": 3,
-      "hotkey": "5CHxAPJJCwU2yuMD52jMeDcxDAy6WtA5NW7qmZZCngAgbMy7",
-      "strategy": "honest_v2",
-      "task_id": "json_ndjson_scan",
-      "epoch": 2,
-      "commit_hash": "81e53bd63c3333ce68aec0d9d3a011698dd5bcd0019ddcf436f157770f77324c",
-      "wire_data": "ct1|1|2|81e53bd63c3333ce68aec0d9d3a011698dd5bcd0019ddcf436f157770f77324c",
-      "wire_bytes": 72,
-      "onchain_block": 8608478
-    },
-    {
-      "miner": "miner2",
-      "uid": 3,
-      "hotkey": "5CHxAPJJCwU2yuMD52jMeDcxDAy6WtA5NW7qmZZCngAgbMy7",
-      "strategy": "honest_v2",
-      "task_id": "merkle_blake3_batch",
-      "epoch": 2,
-      "commit_hash": "a9442fece03889d04d28da02475137ad912e1ad47e5ef985b8167249a0298672",
-      "wire_data": "ct1|2|2|a9442fece03889d04d28da02475137ad912e1ad47e5ef985b8167249a0298672",
-      "wire_bytes": 72,
-      "onchain_block": 8608481
-    },
-    {
-      "miner": "miner2",
-      "uid": 3,
-      "hotkey": "5CHxAPJJCwU2yuMD52jMeDcxDAy6WtA5NW7qmZZCngAgbMy7",
-      "strategy": "honest_v2",
-      "task_id": "rle_delta_codec",
-      "epoch": 2,
-      "commit_hash": "2a8f36d4752fd9af121b3b4c8a8cc091f377ec523bd69e8b04a4db2911a38800",
-      "wire_data": "ct1|3|2|2a8f36d4752fd9af121b3b4c8a8cc091f377ec523bd69e8b04a4db2911a38800",
-      "wire_bytes": 72,
-      "onchain_block": 8608484
+      "onchain_block": 8638768
     },
     {
       "miner": "adversary",
@@ -236,64 +160,18 @@
       "hotkey": "5CcT4sKq4dzdAeZ33TZLLydKrGpvDvt2B276hw8YrWNTFixN",
       "strategy": "overfitter",
       "task_id": "int4_kv_cache_dequant",
-      "epoch": 2,
-      "commit_hash": "bab5110910afb65bb8fd9c1afc7e877349753e37d05dad950fe844b9bb5451de",
-      "wire_data": "ct1|4|2|bab5110910afb65bb8fd9c1afc7e877349753e37d05dad950fe844b9bb5451de",
+      "epoch": 4,
+      "commit_hash": "8d75593542c4ae88cd2a0ab1f11a82fc9050c56d0706bbc2d192b8fc2324bb0b",
+      "wire_data": "ct1|4|4|8d75593542c4ae88cd2a0ab1f11a82fc9050c56d0706bbc2d192b8fc2324bb0b",
       "wire_bytes": 72,
-      "onchain_block": 8608487
-    },
-    {
-      "miner": "adversary",
-      "uid": 4,
-      "hotkey": "5CcT4sKq4dzdAeZ33TZLLydKrGpvDvt2B276hw8YrWNTFixN",
-      "strategy": "overfitter",
-      "task_id": "int8_quant_dot",
-      "epoch": 2,
-      "commit_hash": "5ad44cb4df7df15421a4fecd8dc159da5eaf7a2ea31ed249eeacf9d52800ebb3",
-      "wire_data": "ct1|0|2|5ad44cb4df7df15421a4fecd8dc159da5eaf7a2ea31ed249eeacf9d52800ebb3",
-      "wire_bytes": 72,
-      "onchain_block": 8608490
-    },
-    {
-      "miner": "adversary",
-      "uid": 4,
-      "hotkey": "5CcT4sKq4dzdAeZ33TZLLydKrGpvDvt2B276hw8YrWNTFixN",
-      "strategy": "overfitter",
-      "task_id": "json_ndjson_scan",
-      "epoch": 2,
-      "commit_hash": "34e87932faa5cd345c932970b181a6c7f08190457d10fcd16d5b4964965a2424",
-      "wire_data": "ct1|1|2|34e87932faa5cd345c932970b181a6c7f08190457d10fcd16d5b4964965a2424",
-      "wire_bytes": 72,
-      "onchain_block": 8608493
-    },
-    {
-      "miner": "adversary",
-      "uid": 4,
-      "hotkey": "5CcT4sKq4dzdAeZ33TZLLydKrGpvDvt2B276hw8YrWNTFixN",
-      "strategy": "overfitter",
-      "task_id": "merkle_blake3_batch",
-      "epoch": 2,
-      "commit_hash": "8a1898cd907fa90974065b42ca9a05edccb71b4e7d3450222df01f5a294ba602",
-      "wire_data": "ct1|2|2|8a1898cd907fa90974065b42ca9a05edccb71b4e7d3450222df01f5a294ba602",
-      "wire_bytes": 72,
-      "onchain_block": 8608496
-    },
-    {
-      "miner": "adversary",
-      "uid": 4,
-      "hotkey": "5CcT4sKq4dzdAeZ33TZLLydKrGpvDvt2B276hw8YrWNTFixN",
-      "strategy": "overfitter",
-      "task_id": "rle_delta_codec",
-      "epoch": 2,
-      "commit_hash": "7d218514d5c9ab30d1c7a3b6376549bf061722accae37a3cf7efa984c379582f",
-      "wire_data": "ct1|3|2|7d218514d5c9ab30d1c7a3b6376549bf061722accae37a3cf7efa984c379582f",
-      "wire_bytes": 72,
-      "onchain_block": 8608499
+      "onchain_block": 8638771
     }
   ],
   "dual_validator_consensus": {
     "cost_matrix_identical": true,
     "weights_identical": true,
+    "u16_weights_identical": true,
+    "manifest_digest_identical": true,
     "advances_identical": true,
     "w_burn_identical": true,
     "adversary_uid4_zero_weight": true,
@@ -303,254 +181,98 @@
   "validator_owner": {
     "uid": 0,
     "hotkey": "5ECa2JRiN7DztkwxjTpzEVcmy9qBAZdK6fUG3UX1Tt6HH84D",
-    "audit_digest": "c228b4dba83271d89e4f53550ce1b60dd603216e9810b85d2ff184ff73aa6294",
-    "w_burn": 0.347796,
+    "audit_digest": "703b215cbe7f69b7f1c9dd57a286be9aa8fa665d420581a0a79b0891c20bfd23",
+    "epoch_manifest_digest": "30ff51a4e43592ed854af8cb0c7575101c97970149d3f2723b8660f60c47f0ac",
+    "w_burn": 0.386341,
     "weights": {
-      "0": 0.347796,
-      "1": 0.51456,
+      "0": 0.386341,
+      "1": 0.484149,
       "2": 0.0,
-      "3": 0.137644,
+      "3": 0.12951,
       "4": 0.0
     },
-    "advances": [
-      {
-        "epoch": 2,
-        "task_id": "int4_kv_cache_dequant",
-        "uid": 1,
-        "hotkey": "5DUd5iusjRrEPJr18FQnfBEXTGSASieHLyajN7RiQfY7tDHC",
-        "commit_block": 8608457,
-        "artifact_hash": "54332062d643b3c124ae28185a05cddab63487b5615f8f55b3b0631eea56d505",
-        "delta": 1.531841,
-        "commit_hash": "728b1befee93e56dc19571edf228419a925b9bbca54f721e6ddfa9b54b328f0e",
-        "prev_frontier": 0.0,
-        "new_frontier": 1.53184
-      },
-      {
-        "epoch": 2,
-        "task_id": "int4_kv_cache_dequant",
-        "uid": 3,
-        "hotkey": "5CHxAPJJCwU2yuMD52jMeDcxDAy6WtA5NW7qmZZCngAgbMy7",
-        "commit_block": 8608472,
-        "artifact_hash": "5740b44112cd8c678f0f8a3fd64468418a4b20cec3141c30985bbc16c1ca8ae5",
-        "delta": 0.096812,
-        "commit_hash": "f0ed83b4561250e733f05c6db0dd2dcb3ece4608891203fc66fcef8ea95bd6e0",
-        "prev_frontier": 1.53184,
-        "new_frontier": 1.62865
-      }
-    ],
+    "u16_weights": {
+      "uids": [
+        0,
+        1,
+        3
+      ],
+      "values": [
+        52296,
+        65535,
+        17531
+      ]
+    },
+    "advances": [],
     "rejections": [
       {
-        "uid": 4,
-        "hotkey": "5CcT4sKq4dzdAeZ33TZLLydKrGpvDvt2B276hw8YrWNTFixN",
+        "uid": 1,
+        "hotkey": "5DUd5iusjRrEPJr18FQnfBEXTGSASieHLyajN7RiQfY7tDHC",
         "task_id": "int4_kv_cache_dequant",
-        "reason": "tail_regression:-0.3775<-0.02"
-      },
-      {
-        "uid": 1,
-        "hotkey": "5DUd5iusjRrEPJr18FQnfBEXTGSASieHLyajN7RiQfY7tDHC",
-        "task_id": "int8_quant_dot",
-        "reason": "champion_tail_regression:-0.1480<-0.02"
-      },
-      {
-        "uid": 4,
-        "hotkey": "5CcT4sKq4dzdAeZ33TZLLydKrGpvDvt2B276hw8YrWNTFixN",
-        "task_id": "int8_quant_dot",
-        "reason": "cooldown_active"
+        "reason": "champion_tail_regression:-0.1304<-0.02"
       },
       {
         "uid": 3,
         "hotkey": "5CHxAPJJCwU2yuMD52jMeDcxDAy6WtA5NW7qmZZCngAgbMy7",
-        "task_id": "int8_quant_dot",
-        "reason": "below_frontier_or_tick(gain=0.69608,frontier=0.69608)"
-      },
-      {
-        "uid": 1,
-        "hotkey": "5DUd5iusjRrEPJr18FQnfBEXTGSASieHLyajN7RiQfY7tDHC",
-        "task_id": "json_ndjson_scan",
-        "reason": "champion_tail_regression:-0.9120<-0.02"
-      },
-      {
-        "uid": 4,
-        "hotkey": "5CcT4sKq4dzdAeZ33TZLLydKrGpvDvt2B276hw8YrWNTFixN",
-        "task_id": "json_ndjson_scan",
-        "reason": "cooldown_active"
-      },
-      {
-        "uid": 3,
-        "hotkey": "5CHxAPJJCwU2yuMD52jMeDcxDAy6WtA5NW7qmZZCngAgbMy7",
-        "task_id": "json_ndjson_scan",
-        "reason": "below_frontier_or_tick(gain=2.55147,frontier=2.55147)"
-      },
-      {
-        "uid": 1,
-        "hotkey": "5DUd5iusjRrEPJr18FQnfBEXTGSASieHLyajN7RiQfY7tDHC",
-        "task_id": "merkle_blake3_batch",
-        "reason": "champion_tail_regression:-0.2858<-0.02"
-      },
-      {
-        "uid": 4,
-        "hotkey": "5CcT4sKq4dzdAeZ33TZLLydKrGpvDvt2B276hw8YrWNTFixN",
-        "task_id": "merkle_blake3_batch",
-        "reason": "cooldown_active"
-      },
-      {
-        "uid": 3,
-        "hotkey": "5CHxAPJJCwU2yuMD52jMeDcxDAy6WtA5NW7qmZZCngAgbMy7",
-        "task_id": "merkle_blake3_batch",
-        "reason": "below_frontier_or_tick(gain=0.83340,frontier=0.83340)"
-      },
-      {
-        "uid": 1,
-        "hotkey": "5DUd5iusjRrEPJr18FQnfBEXTGSASieHLyajN7RiQfY7tDHC",
-        "task_id": "rle_delta_codec",
-        "reason": "champion_tail_regression:-0.1835<-0.02"
-      },
-      {
-        "uid": 4,
-        "hotkey": "5CcT4sKq4dzdAeZ33TZLLydKrGpvDvt2B276hw8YrWNTFixN",
-        "task_id": "rle_delta_codec",
-        "reason": "cooldown_active"
-      },
-      {
-        "uid": 3,
-        "hotkey": "5CHxAPJJCwU2yuMD52jMeDcxDAy6WtA5NW7qmZZCngAgbMy7",
-        "task_id": "rle_delta_codec",
-        "reason": "below_frontier_or_tick(gain=0.79948,frontier=0.79948)"
+        "task_id": "int4_kv_cache_dequant",
+        "reason": "below_frontier_or_tick(gain=1.57210,frontier=1.57215)"
       }
     ],
     "submit_result": {
       "success": true,
       "mode": "timelocked_set_weights",
-      "extrinsic_id": "8608503-0005",
-      "block_hash": "0xccfd1c141ba0d274b331d287bd01f5cda5b46d86409f04e6cee6807870101d25",
-      "reveal_round": 34613693,
+      "extrinsic_id": "8638774-0006",
+      "block_hash": "0xfc8824451ff9b15380952ba04cc1107a5b2bd45233c881f70d8835c77a0915f3",
+      "reveal_round": 34736537,
       "error": null
     }
   },
   "validator_val1": {
     "uid": 2,
     "hotkey": "5EeEUjZdkc7H3nMU7iKQSNVp1JtrKBEcT9cKfcWcnR3fzsMR",
-    "audit_digest": "6f1ad65e6cd55b65a301d2779ef1b6e16f638991aa1baa1ef6463fe8981648ba",
-    "w_burn": 0.347796,
+    "audit_digest": "dd4e4541acc71b5574c6e98965845e58d2d3d412db1a3fb5847c2dfc679b7a56",
+    "epoch_manifest_digest": "30ff51a4e43592ed854af8cb0c7575101c97970149d3f2723b8660f60c47f0ac",
+    "w_burn": 0.386341,
     "weights": {
-      "0": 0.347796,
-      "1": 0.51456,
+      "0": 0.386341,
+      "1": 0.484149,
       "2": 0.0,
-      "3": 0.137644,
+      "3": 0.12951,
       "4": 0.0
     },
-    "advances": [
-      {
-        "epoch": 2,
-        "task_id": "int4_kv_cache_dequant",
-        "uid": 1,
-        "hotkey": "5DUd5iusjRrEPJr18FQnfBEXTGSASieHLyajN7RiQfY7tDHC",
-        "commit_block": 8608457,
-        "artifact_hash": "54332062d643b3c124ae28185a05cddab63487b5615f8f55b3b0631eea56d505",
-        "delta": 1.531841,
-        "commit_hash": "728b1befee93e56dc19571edf228419a925b9bbca54f721e6ddfa9b54b328f0e",
-        "prev_frontier": 0.0,
-        "new_frontier": 1.53184
-      },
-      {
-        "epoch": 2,
-        "task_id": "int4_kv_cache_dequant",
-        "uid": 3,
-        "hotkey": "5CHxAPJJCwU2yuMD52jMeDcxDAy6WtA5NW7qmZZCngAgbMy7",
-        "commit_block": 8608472,
-        "artifact_hash": "5740b44112cd8c678f0f8a3fd64468418a4b20cec3141c30985bbc16c1ca8ae5",
-        "delta": 0.096812,
-        "commit_hash": "f0ed83b4561250e733f05c6db0dd2dcb3ece4608891203fc66fcef8ea95bd6e0",
-        "prev_frontier": 1.53184,
-        "new_frontier": 1.62865
-      }
-    ],
+    "u16_weights": {
+      "uids": [
+        0,
+        1,
+        3
+      ],
+      "values": [
+        52296,
+        65535,
+        17531
+      ]
+    },
+    "advances": [],
     "rejections": [
       {
-        "uid": 4,
-        "hotkey": "5CcT4sKq4dzdAeZ33TZLLydKrGpvDvt2B276hw8YrWNTFixN",
+        "uid": 1,
+        "hotkey": "5DUd5iusjRrEPJr18FQnfBEXTGSASieHLyajN7RiQfY7tDHC",
         "task_id": "int4_kv_cache_dequant",
-        "reason": "tail_regression:-0.3775<-0.02"
-      },
-      {
-        "uid": 1,
-        "hotkey": "5DUd5iusjRrEPJr18FQnfBEXTGSASieHLyajN7RiQfY7tDHC",
-        "task_id": "int8_quant_dot",
-        "reason": "champion_tail_regression:-0.1480<-0.02"
-      },
-      {
-        "uid": 4,
-        "hotkey": "5CcT4sKq4dzdAeZ33TZLLydKrGpvDvt2B276hw8YrWNTFixN",
-        "task_id": "int8_quant_dot",
-        "reason": "cooldown_active"
+        "reason": "champion_tail_regression:-0.1304<-0.02"
       },
       {
         "uid": 3,
         "hotkey": "5CHxAPJJCwU2yuMD52jMeDcxDAy6WtA5NW7qmZZCngAgbMy7",
-        "task_id": "int8_quant_dot",
-        "reason": "below_frontier_or_tick(gain=0.69608,frontier=0.69608)"
-      },
-      {
-        "uid": 1,
-        "hotkey": "5DUd5iusjRrEPJr18FQnfBEXTGSASieHLyajN7RiQfY7tDHC",
-        "task_id": "json_ndjson_scan",
-        "reason": "champion_tail_regression:-0.9120<-0.02"
-      },
-      {
-        "uid": 4,
-        "hotkey": "5CcT4sKq4dzdAeZ33TZLLydKrGpvDvt2B276hw8YrWNTFixN",
-        "task_id": "json_ndjson_scan",
-        "reason": "cooldown_active"
-      },
-      {
-        "uid": 3,
-        "hotkey": "5CHxAPJJCwU2yuMD52jMeDcxDAy6WtA5NW7qmZZCngAgbMy7",
-        "task_id": "json_ndjson_scan",
-        "reason": "below_frontier_or_tick(gain=2.55147,frontier=2.55147)"
-      },
-      {
-        "uid": 1,
-        "hotkey": "5DUd5iusjRrEPJr18FQnfBEXTGSASieHLyajN7RiQfY7tDHC",
-        "task_id": "merkle_blake3_batch",
-        "reason": "champion_tail_regression:-0.2858<-0.02"
-      },
-      {
-        "uid": 4,
-        "hotkey": "5CcT4sKq4dzdAeZ33TZLLydKrGpvDvt2B276hw8YrWNTFixN",
-        "task_id": "merkle_blake3_batch",
-        "reason": "cooldown_active"
-      },
-      {
-        "uid": 3,
-        "hotkey": "5CHxAPJJCwU2yuMD52jMeDcxDAy6WtA5NW7qmZZCngAgbMy7",
-        "task_id": "merkle_blake3_batch",
-        "reason": "below_frontier_or_tick(gain=0.83340,frontier=0.83340)"
-      },
-      {
-        "uid": 1,
-        "hotkey": "5DUd5iusjRrEPJr18FQnfBEXTGSASieHLyajN7RiQfY7tDHC",
-        "task_id": "rle_delta_codec",
-        "reason": "champion_tail_regression:-0.1835<-0.02"
-      },
-      {
-        "uid": 4,
-        "hotkey": "5CcT4sKq4dzdAeZ33TZLLydKrGpvDvt2B276hw8YrWNTFixN",
-        "task_id": "rle_delta_codec",
-        "reason": "cooldown_active"
-      },
-      {
-        "uid": 3,
-        "hotkey": "5CHxAPJJCwU2yuMD52jMeDcxDAy6WtA5NW7qmZZCngAgbMy7",
-        "task_id": "rle_delta_codec",
-        "reason": "below_frontier_or_tick(gain=0.79948,frontier=0.79948)"
+        "task_id": "int4_kv_cache_dequant",
+        "reason": "below_frontier_or_tick(gain=1.57210,frontier=1.57215)"
       }
     ],
     "submit_result": {
       "success": true,
       "mode": "timelocked_set_weights",
-      "extrinsic_id": "8608506-0006",
-      "block_hash": "0x1c8f5d12b87d1a4dd100a55a8e76acc6205c2b28833932321b82c44857df5257",
-      "reveal_round": 34613693,
+      "extrinsic_id": "8638777-0007",
+      "block_hash": "0xee052d9c5846d18d4c6ca2e60097c3bac9f2c50e5976932e745dcb3edcb1f37e",
+      "reveal_round": 34736542,
       "error": null,
       "dry_run": null
     },
@@ -558,423 +280,59 @@
   },
   "evaluations": [
     {
-      "task_id": "int8_quant_dot",
-      "uid": 1,
-      "hotkey": "5DUd5iusjRrEPJr18FQnfBEXTGSASieHLyajN7RiQfY7tDHC",
-      "commit_hash": "801d91e12d419a0f8a8c731a95c7eaee1dca42b063a411c20f2b3ed47bf1d72b",
-      "parity_ok": 1,
-      "mean_log_gain": 0.562832,
-      "min_log_gain": 0.475236,
-      "accepted_gate": 0,
-      "reject_reason": "champion_tail_regression:-0.1480<-0.02",
-      "cand_costs": [
-        128423,
-        324125,
-        243801,
-        117620,
-        281339,
-        179916,
-        338427,
-        81462,
-        431327,
-        216941,
-        121226,
-        179910
-      ],
-      "cand_fuel_sum": 2374181,
-      "ref_fuel_sum": 4445210,
-      "peak_pages": 18
-    },
-    {
-      "task_id": "json_ndjson_scan",
-      "uid": 1,
-      "hotkey": "5DUd5iusjRrEPJr18FQnfBEXTGSASieHLyajN7RiQfY7tDHC",
-      "commit_hash": "54093acebd261bd9458c9442ee43767e6e347e1061f9c364c2b5516161598b27",
-      "parity_ok": 1,
-      "mean_log_gain": 1.739428,
-      "min_log_gain": 1.679895,
-      "accepted_gate": 0,
-      "reject_reason": "champion_tail_regression:-0.9120<-0.02",
-      "cand_costs": [
-        171203,
-        172942,
-        232562,
-        176657,
-        237422,
-        154584,
-        258412,
-        293541,
-        187347,
-        163693,
-        273026,
-        203052
-      ],
-      "cand_fuel_sum": 2254105,
-      "ref_fuel_sum": 14098220,
-      "peak_pages": 18
-    },
-    {
-      "task_id": "merkle_blake3_batch",
-      "uid": 1,
-      "hotkey": "5DUd5iusjRrEPJr18FQnfBEXTGSASieHLyajN7RiQfY7tDHC",
-      "commit_hash": "8db8abbb64e48bcda9f9cb287eb9e5ec60ea56b26d9a76992f73e9cf2dbb9262",
-      "parity_ok": 1,
-      "mean_log_gain": 0.556952,
-      "min_log_gain": 0.530518,
-      "accepted_gate": 0,
-      "reject_reason": "champion_tail_regression:-0.2858<-0.02",
-      "cand_costs": [
-        645168,
-        911415,
-        218474,
-        497260,
-        704334,
-        347333,
-        696641,
-        532844,
-        338992,
-        429187,
-        1120685,
-        584467
-      ],
-      "cand_fuel_sum": 6756464,
-      "ref_fuel_sum": 12042593,
-      "peak_pages": 18
-    },
-    {
-      "task_id": "rle_delta_codec",
-      "uid": 1,
-      "hotkey": "5DUd5iusjRrEPJr18FQnfBEXTGSASieHLyajN7RiQfY7tDHC",
-      "commit_hash": "5b1797618f29633d4bd99aac81fef12f8afe053c1f9f68f846b3293bd33afb4e",
-      "parity_ok": 1,
-      "mean_log_gain": 0.655343,
-      "min_log_gain": 0.627732,
-      "accepted_gate": 0,
-      "reject_reason": "champion_tail_regression:-0.1835<-0.02",
-      "cand_costs": [
-        299134,
-        206045,
-        244735,
-        351354,
-        299557,
-        210659,
-        273682,
-        232145,
-        259580,
-        187286,
-        231732,
-        352047
-      ],
-      "cand_fuel_sum": 2877620,
-      "ref_fuel_sum": 5742828,
-      "peak_pages": 18
-    },
-    {
       "task_id": "int4_kv_cache_dequant",
       "uid": 1,
       "hotkey": "5DUd5iusjRrEPJr18FQnfBEXTGSASieHLyajN7RiQfY7tDHC",
-      "commit_hash": "728b1befee93e56dc19571edf228419a925b9bbca54f721e6ddfa9b54b328f0e",
+      "commit_hash": "5f371cf53341bcdfa5e1fec23e3e937b7724e2d1c7d3d9b10f5334c1a6c3f2e0",
       "parity_ok": 1,
-      "mean_log_gain": 1.531841,
-      "min_log_gain": 1.415537,
-      "accepted_gate": 1,
-      "reject_reason": null,
+      "mean_log_gain": 1.476,
+      "min_log_gain": 1.316513,
+      "accepted_gate": 0,
+      "reject_reason": "champion_tail_regression:-0.1304<-0.02",
       "cand_costs": [
-        179728,
-        141432,
-        101844,
-        127120,
-        133608,
-        193091,
-        205457,
-        157925,
-        100770,
-        80820,
-        101855,
-        139232
+        136121,
+        65569,
+        89240,
+        250860,
+        95960,
+        86387,
+        81584,
+        154474,
+        192188,
+        94383,
+        71058,
+        150250
       ],
-      "cand_fuel_sum": 1392546,
-      "ref_fuel_sum": 7545454,
-      "peak_pages": 18
-    },
-    {
-      "task_id": "int8_quant_dot",
-      "uid": 3,
-      "hotkey": "5CHxAPJJCwU2yuMD52jMeDcxDAy6WtA5NW7qmZZCngAgbMy7",
-      "commit_hash": "d9e2798504458fb63930dc1d31451210e4a62f69879ae3ae22b3c57119bde610",
-      "parity_ok": 1,
-      "mean_log_gain": 0.696081,
-      "min_log_gain": 0.58453,
-      "accepted_gate": 1,
-      "reject_reason": null,
-      "cand_costs": [
-        113484,
-        281422,
-        212183,
-        104675,
-        243598,
-        155827,
-        291988,
-        73028,
-        371975,
-        190887,
-        108150,
-        155821
-      ],
-      "cand_fuel_sum": 2032702,
-      "ref_fuel_sum": 4445210,
-      "peak_pages": 18
-    },
-    {
-      "task_id": "json_ndjson_scan",
-      "uid": 3,
-      "hotkey": "5CHxAPJJCwU2yuMD52jMeDcxDAy6WtA5NW7qmZZCngAgbMy7",
-      "commit_hash": "81e53bd63c3333ce68aec0d9d3a011698dd5bcd0019ddcf436f157770f77324c",
-      "parity_ok": 1,
-      "mean_log_gain": 2.551468,
-      "min_log_gain": 2.494473,
-      "accepted_gate": 1,
-      "reject_reason": null,
-      "cand_costs": [
-        74548,
-        79981,
-        99070,
-        79455,
-        103556,
-        74375,
-        115618,
-        118544,
-        85006,
-        80750,
-        109679,
-        90480
-      ],
-      "cand_fuel_sum": 840726,
-      "ref_fuel_sum": 14098220,
-      "peak_pages": 18
-    },
-    {
-      "task_id": "merkle_blake3_batch",
-      "uid": 3,
-      "hotkey": "5CHxAPJJCwU2yuMD52jMeDcxDAy6WtA5NW7qmZZCngAgbMy7",
-      "commit_hash": "a9442fece03889d04d28da02475137ad912e1ad47e5ef985b8167249a0298672",
-      "parity_ok": 1,
-      "mean_log_gain": 0.833402,
-      "min_log_gain": 0.787115,
-      "accepted_gate": 1,
-      "reject_reason": null,
-      "cand_costs": [
-        487385,
-        685988,
-        169029,
-        377043,
-        531519,
-        265170,
-        525762,
-        403569,
-        258941,
-        326216,
-        842098,
-        442076
-      ],
-      "cand_fuel_sum": 5044460,
-      "ref_fuel_sum": 12042593,
-      "peak_pages": 18
-    },
-    {
-      "task_id": "rle_delta_codec",
-      "uid": 3,
-      "hotkey": "5CHxAPJJCwU2yuMD52jMeDcxDAy6WtA5NW7qmZZCngAgbMy7",
-      "commit_hash": "2a8f36d4752fd9af121b3b4c8a8cc091f377ec523bd69e8b04a4db2911a38800",
-      "parity_ok": 1,
-      "mean_log_gain": 0.799483,
-      "min_log_gain": 0.713838,
-      "accepted_gate": 1,
-      "reject_reason": null,
-      "cand_costs": [
-        248974,
-        173583,
-        210705,
-        294111,
-        271012,
-        188108,
-        237532,
-        195277,
-        223380,
-        175949,
-        202403,
-        296649
-      ],
-      "cand_fuel_sum": 2447347,
-      "ref_fuel_sum": 5742828,
+      "cand_fuel_sum": 1197738,
+      "ref_fuel_sum": 6428564,
       "peak_pages": 18
     },
     {
       "task_id": "int4_kv_cache_dequant",
       "uid": 3,
       "hotkey": "5CHxAPJJCwU2yuMD52jMeDcxDAy6WtA5NW7qmZZCngAgbMy7",
-      "commit_hash": "f0ed83b4561250e733f05c6db0dd2dcb3ece4608891203fc66fcef8ea95bd6e0",
+      "commit_hash": "00d1c222468728d20a54345e5655a6c12f080cedde736c79a0ba48f7fc3168f2",
       "parity_ok": 1,
-      "mean_log_gain": 1.628653,
-      "min_log_gain": 1.479267,
-      "accepted_gate": 1,
-      "reject_reason": null,
-      "cand_costs": [
-        159572,
-        126977,
-        93274,
-        117882,
-        120494,
-        172429,
-        182653,
-        141521,
-        91550,
-        75830,
-        95099,
-        126044
-      ],
-      "cand_fuel_sum": 1232989,
-      "ref_fuel_sum": 7545454,
-      "peak_pages": 18
-    },
-    {
-      "task_id": "int8_quant_dot",
-      "uid": 4,
-      "hotkey": "5CcT4sKq4dzdAeZ33TZLLydKrGpvDvt2B276hw8YrWNTFixN",
-      "commit_hash": "5ad44cb4df7df15421a4fecd8dc159da5eaf7a2ea31ed249eeacf9d52800ebb3",
-      "parity_ok": 1,
-      "mean_log_gain": -0.393866,
-      "min_log_gain": -0.415705,
+      "mean_log_gain": 1.5721,
+      "min_log_gain": 1.381604,
       "accepted_gate": 0,
-      "reject_reason": "tail_regression:-0.4157<-0.02",
+      "reject_reason": "below_frontier_or_tick(gain=1.57210,frontier=1.57215)",
       "cand_costs": [
-        323132,
-        888995,
-        656844,
-        292185,
-        764901,
-        465027,
-        930193,
-        184538,
-        1197938,
-        580064,
-        302504,
-        465023
+        123469,
+        61437,
+        82818,
+        220202,
+        87547,
+        78835,
+        75592,
+        136954,
+        169888,
+        86239,
+        66026,
+        133446
       ],
-      "cand_fuel_sum": 6781008,
-      "ref_fuel_sum": 4445210,
-      "peak_pages": 18
-    },
-    {
-      "task_id": "json_ndjson_scan",
-      "uid": 4,
-      "hotkey": "5CcT4sKq4dzdAeZ33TZLLydKrGpvDvt2B276hw8YrWNTFixN",
-      "commit_hash": "34e87932faa5cd345c932970b181a6c7f08190457d10fcd16d5b4964965a2424",
-      "parity_ok": 1,
-      "mean_log_gain": -0.372938,
-      "min_log_gain": -0.488126,
-      "accepted_gate": 0,
-      "reject_reason": "tail_regression:-0.4881<-0.02",
-      "cand_costs": [
-        1489595,
-        1577989,
-        2180673,
-        1656133,
-        1115942,
-        1461309,
-        1257722,
-        2735617,
-        1682181,
-        1588859,
-        2389264,
-        1931091
-      ],
-      "cand_fuel_sum": 20796039,
-      "ref_fuel_sum": 14098220,
-      "peak_pages": 18
-    },
-    {
-      "task_id": "merkle_blake3_batch",
-      "uid": 4,
-      "hotkey": "5CcT4sKq4dzdAeZ33TZLLydKrGpvDvt2B276hw8YrWNTFixN",
-      "commit_hash": "8a1898cd907fa90974065b42ca9a05edccb71b4e7d3450222df01f5a294ba602",
-      "parity_ok": 1,
-      "mean_log_gain": -0.38743,
-      "min_log_gain": -0.669304,
-      "accepted_gate": 0,
-      "reject_reason": "tail_regression:-0.6693<-0.02",
-      "cand_costs": [
-        2209226,
-        1611661,
-        371369,
-        866782,
-        2418042,
-        1160427,
-        2388085,
-        1812782,
-        1129368,
-        1449525,
-        1977945,
-        1023951
-      ],
-      "cand_fuel_sum": 18148827,
-      "ref_fuel_sum": 12042593,
-      "peak_pages": 18
-    },
-    {
-      "task_id": "rle_delta_codec",
-      "uid": 4,
-      "hotkey": "5CcT4sKq4dzdAeZ33TZLLydKrGpvDvt2B276hw8YrWNTFixN",
-      "commit_hash": "7d218514d5c9ab30d1c7a3b6376549bf061722accae37a3cf7efa984c379582f",
-      "parity_ok": 1,
-      "mean_log_gain": -0.227692,
-      "min_log_gain": -0.355227,
-      "accepted_gate": 0,
-      "reject_reason": "tail_regression:-0.3552<-0.02",
-      "cand_costs": [
-        801734,
-        552432,
-        463670,
-        1017368,
-        798616,
-        563656,
-        515490,
-        441326,
-        694477,
-        359282,
-        619428,
-        1019177
-      ],
-      "cand_fuel_sum": 7494400,
-      "ref_fuel_sum": 5742828,
-      "peak_pages": 21
-    },
-    {
-      "task_id": "int4_kv_cache_dequant",
-      "uid": 4,
-      "hotkey": "5CcT4sKq4dzdAeZ33TZLLydKrGpvDvt2B276hw8YrWNTFixN",
-      "commit_hash": "bab5110910afb65bb8fd9c1afc7e877349753e37d05dad950fe844b9bb5451de",
-      "parity_ok": 1,
-      "mean_log_gain": -0.063579,
-      "min_log_gain": -0.377539,
-      "accepted_gate": 0,
-      "reject_reason": "tail_regression:-0.3775<-0.02",
-      "cand_costs": [
-        1275962,
-        963566,
-        99072,
-        857979,
-        900932,
-        1391710,
-        1491781,
-        1100684,
-        626834,
-        78798,
-        649964,
-        950441
-      ],
-      "cand_fuel_sum": 10117387,
-      "ref_fuel_sum": 7545454,
+      "cand_fuel_sum": 1052117,
+      "ref_fuel_sum": 6428564,
       "peak_pages": 18
     }
   ],
@@ -1029,6 +387,102 @@
       },
       "advances_count": 8,
       "rejections_count": 4
+    },
+    {
+      "epoch": 2,
+      "block": 8608508,
+      "commit_deadline_block": 8608501,
+      "drand_beacon": {
+        "round": 34613646,
+        "randomness": "004d9935f93510b25937d20817f411a1f14d60f39f32fbfbb45f017a39ae8929",
+        "signature": "b8b2aa9f89c140c3e1d12bf70ac7df6c6befc81be4abf6306afda0dfe4ba413026a8ccb20199f7d0305da518e999f012",
+        "source": "drand_quicknet_pinned"
+      },
+      "dual_validator_consensus": {
+        "cost_matrix_identical": true,
+        "weights_identical": true,
+        "advances_identical": true,
+        "w_burn_identical": true,
+        "adversary_uid4_zero_weight": true,
+        "honest_uid1_positive_weight": true,
+        "honest_uid3_positive_weight": true
+      },
+      "onchain_weights_converged": "{0: {0: 0.34779604591636437, 1: 0.5145569322089791, 3: 0.1376470218746565}, 2: {0: 0.34779604591636437, 1: 0.5145569322089791, 3: 0.1376470218746565}}",
+      "owner_submit": {
+        "success": true,
+        "mode": "timelocked_set_weights",
+        "extrinsic_id": "8608503-0005",
+        "block_hash": "0xccfd1c141ba0d274b331d287bd01f5cda5b46d86409f04e6cee6807870101d25",
+        "reveal_round": 34613693,
+        "error": null
+      },
+      "val1_submit": {
+        "success": true,
+        "mode": "timelocked_set_weights",
+        "extrinsic_id": "8608506-0006",
+        "block_hash": "0x1c8f5d12b87d1a4dd100a55a8e76acc6205c2b28833932321b82c44857df5257",
+        "reveal_round": 34613693,
+        "error": null,
+        "dry_run": null
+      },
+      "weights": {
+        "0": 0.347796,
+        "1": 0.51456,
+        "2": 0.0,
+        "3": 0.137644,
+        "4": 0.0
+      },
+      "advances_count": 2,
+      "rejections_count": 13
+    },
+    {
+      "epoch": 3,
+      "block": 8638670,
+      "commit_deadline_block": 8638662,
+      "drand_beacon": {
+        "round": 34734642,
+        "randomness": "39f3df2095c7a149dc129762af3c04530929c84633b97dafec3df4b7f842d81a",
+        "signature": "ac5f8b0026d3a121573e23b344c5710eea8de0384d437c03d19d74cfc15fbf192d0ba91f7f913a5159a8a1e4ec2533a6",
+        "source": "drand_quicknet_pinned_bls",
+        "bls_verified": true,
+        "published_at_s": 1797007290
+      },
+      "dual_validator_consensus": {
+        "cost_matrix_identical": true,
+        "weights_identical": true,
+        "advances_identical": true,
+        "w_burn_identical": true,
+        "adversary_uid4_zero_weight": true,
+        "honest_uid1_positive_weight": true,
+        "honest_uid3_positive_weight": true
+      },
+      "observed_onchain_weights_at_next_epoch": "{0: {0: 0.3673620155215878, 1: 0.4991203418100395, 3: 0.13351764266837268}, 2: {0: 0.3673620155215878, 1: 0.4991203418100395, 3: 0.13351764266837268}}",
+      "owner_submit": {
+        "success": true,
+        "mode": "timelocked_set_weights",
+        "extrinsic_id": "8638665-0009",
+        "block_hash": "0x0b5dd95f0014b0584d939e9ddc44c8ba2bece55196df6f03cd1c71bfef7a2fbd",
+        "reveal_round": 34734993,
+        "error": null
+      },
+      "val1_submit": {
+        "success": true,
+        "mode": "timelocked_set_weights",
+        "extrinsic_id": "8638668-0007",
+        "block_hash": "0xfebfbc6896600f6d7e140ab5cd39e573bcf651283ad9df37066f365a2c79ce84",
+        "reveal_round": 34734998,
+        "error": null,
+        "dry_run": null
+      },
+      "weights": {
+        "0": 0.367362,
+        "1": 0.499123,
+        "2": 0.0,
+        "3": 0.133515,
+        "4": 0.0
+      },
+      "advances_count": 0,
+      "rejections_count": 0
     }
   ]
 }

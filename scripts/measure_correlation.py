@@ -1,20 +1,24 @@
-"""Compile all 4 tasks + miner variants, verify parity/determinism, pin canonical contracts,
-and measure Wasmtime fuel vs native Zen 5 wall-clock speedups & correlations.
+"""Compile all 5 tasks + miner variants, verify parity/determinism, optionally repin contracts,
+and measure Wasmtime fuel vs native CPU wall-clock speedups & correlations.
 """
 
 from __future__ import annotations
 
+import argparse
 import json
 import math
 import os
+import platform
 import shutil
 import struct
 import subprocess
 import tempfile
 from pathlib import Path
 
+import wasmtime
+
 from cycletithe.meter import DeterministicWasmMeter, inspect_wasm_binary
-from cycletithe.sandbox import compile_kernel_to_wasm
+from cycletithe.sandbox import _get_rustc_version, compile_kernel_to_wasm
 from cycletithe.scoring import compute_log_gain, derive_epoch_seed
 from cycletithe.tasks import CONTRACTS_PATH, load_tasks
 
@@ -75,14 +79,19 @@ def _rank(vals: list[float]) -> list[float]:
 
 
 def main() -> None:
-    tasks = load_tasks()
+    parser = argparse.ArgumentParser(description="Benchmark all 5 CycleTithe tasks (Wasmtime fuel vs native CPU)")
+    parser.add_argument("--repin", action="store_true", help="Explicitly overwrite tasks/contracts.json canonical pins")
+    args = parser.parse_args()
+
+    tasks = load_tasks(require_pinned=not args.repin)
     meter = DeterministicWasmMeter()
     contracts: dict[str, dict[str, object]] = {}
     records: list[dict[str, object]] = []
     adversarial_checks: list[dict[str, object]] = []
+    determinism_ok = True
 
     for task_id, tspec in tasks.items():
-        inputs = tspec.generate_inputs(derive_epoch_seed("ab" * 32, task_id), 12)
+        inputs = tspec.generate_inputs(derive_epoch_seed("ab" * 48, task_id, strict_hex=True), 12)
         packed = _pack_native_inputs(inputs, iters=80)
 
         ref_bytes = tspec.reference_kernel_bytes()
@@ -92,14 +101,23 @@ def main() -> None:
         ok_a, rc_a, _, rf_a, _, _, _, err_a = meter.evaluate_candidate(ref_wasm, ref_wasm, inputs)
         ok_b, rc_b, _, rf_b, _, _, _, err_b = meter.evaluate_candidate(ref_wasm, ref_wasm, inputs)
         assert ok_a and ok_b and err_a is None and err_b is None
-        assert rf_a == rf_b and rc_a == rc_b, f"Non-deterministic reference fuel on {task_id}"
+        if rf_a != rf_b or rc_a != rc_b:
+            determinism_ok = False
+            raise AssertionError(f"Non-deterministic reference fuel on {task_id}")
 
+        import importlib.metadata
+
+        wt_ver = importlib.metadata.version("wasmtime")
+        startup_inputs = tspec.generate_inputs(derive_epoch_seed("00" * 48, task_id, strict_hex=True), 4)
+        startup_stats = meter.evaluate_reference_batch(ref_wasm, startup_inputs)
         contracts[task_id] = {
             "task_id": task_id,
             "title": tspec.title,
             "bounty_weight": tspec.bounty_weight,
             "canonical_ref_wasm_sha256": ref_sha,
             "canonical_ref_fuel": sum(rf_a),
+            "startup_ref_fuel_vector": [int(s.fuel_used) for s in startup_stats],
+            "wasmtime_version": wt_ver,
             "ref_data_segment_bytes": ref_data_sz,
             "ref_wasm_bytes": len(ref_wasm),
         }
@@ -107,12 +125,13 @@ def main() -> None:
         ref_native = _bench_native(tspec.task_dir, ref_bytes, packed)
         ref_fuel_tot = sum(rf_a)
         ref_ns_tot = float(ref_native["total_ns"])
+        eval_contract = None if args.repin else tspec.contract
 
         for variant in ("honest_v1", "honest_v2"):
             kbytes = tspec.miner_kernel_bytes(variant)
             cand_wasm = compile_kernel_to_wasm(tspec.task_dir, kbytes, cache_dir=CACHE_DIR)
             ok, ref_c, cand_c, ref_f, cand_f, peak_p, grows, err = meter.evaluate_candidate(
-                ref_wasm, cand_wasm, inputs, contract=tspec.contract
+                ref_wasm, cand_wasm, inputs, contract=eval_contract
             )
             assert ok and err is None, f"Parity failed on {task_id}/{variant}: {err}"
             gain_ok, mean_g, min_g, reason = compute_log_gain(ref_c, cand_c)
@@ -147,12 +166,14 @@ def main() -> None:
         for adv_name in ("adversary_wrong", "adversary_overfit", "adversary_memory_bomb"):
             akbytes = tspec.miner_kernel_bytes(adv_name)
             awasm = compile_kernel_to_wasm(tspec.task_dir, akbytes, cache_dir=CACHE_DIR)
-            a_ok, arc, acc, _, _, _, _, a_err = meter.evaluate_candidate(ref_wasm, awasm, inputs)
+            a_ok, arc, acc, _, _, _, _, a_err = meter.evaluate_candidate(ref_wasm, awasm, inputs, contract=eval_contract)
             if a_ok:
                 g_ok, mg, ming, greason = compute_log_gain(arc, acc)
                 outcome = f"rejected:{greason}" if not g_ok else f"accepted:{mg:.4f}"
             else:
                 outcome = f"rejected:{a_err}"
+            if not outcome.startswith("rejected:"):
+                raise AssertionError(f"Adversary was NOT rejected on {task_id}/{adv_name}: {outcome}")
             adversarial_checks.append({"task_id": task_id, "adversary": adv_name, "outcome": outcome})
 
     fuel_xs = [math.log(r["fuel_speedup"]) for r in records]
@@ -169,14 +190,29 @@ def main() -> None:
         1
         for d in by_task.values()
         if (d["honest_v2"]["mean_log_gain"] > d["honest_v1"]["mean_log_gain"])
-        == (d["honest_v2"]["native_speedup"] > d["honest_v1"]["native_speedup"])
+        and (d["honest_v2"]["native_speedup"] > d["honest_v1"]["native_speedup"])
     )
     per_task_acc = f"{per_task_correct}/{len(by_task)}"
 
-    CONTRACTS_PATH.write_text(json.dumps(contracts, indent=2), encoding="utf-8")
+    if args.repin:
+        CONTRACTS_PATH.write_text(json.dumps(contracts, indent=2), encoding="utf-8")
+
+    import importlib.metadata
+
+    cargo_bin = shutil.which("cargo") or str(Path.home() / ".cargo" / "bin" / "cargo")
+    rustc_ver = _get_rustc_version(cargo_bin)
+    wt_ver = importlib.metadata.version("wasmtime")
+    cpu_model = platform.processor() or platform.machine()
+    try:
+        for line in Path("/proc/cpuinfo").read_text(encoding="utf-8", errors="ignore").splitlines():
+            if line.startswith("model name"):
+                cpu_model = line.split(":", 1)[1].strip()
+                break
+    except OSError:
+        pass
     summary = {
-        "cpu_info": "upcloud AMD EPYC Zen 5 (x86_64 native -C target-cpu=native) vs Wasmtime 51.0.0 wasm32-wasip1 fuel",
-        "determinism_verified": True,
+        "cpu_info": f"{cpu_model} ({platform.machine()} native -C target-cpu=native, {rustc_ver}) vs wasmtime {wt_ver} wasm32-wasip1 fuel",
+        "determinism_verified": determinism_ok,
         "pearson_log_speedup": round(pearson_log, 4),
         "spearman_rank_corr": round(spearman, 4),
         "pearson_paid_cost_gain": round(pearson_paid, 4),

@@ -3,45 +3,80 @@
     "task_id": "int8_quant_dot",
     "title": "INT8 Block-Quantized Inner Product + Q16 Rescale",
     "bounty_weight": 0.25,
-    "canonical_ref_wasm_sha256": "6651c27be171ed27c1df0c6b605fe1ea9437539c6d5693cfc5c766eb37cccc7c",
-    "canonical_ref_fuel": 2352330,
+    "canonical_ref_wasm_sha256": "3634476e1f1bf3bacbc51e9a6455fb608b97a683d3b17e8b574ce6c14dd06592",
+    "canonical_ref_fuel": 3108452,
+    "startup_ref_fuel_vector": [
+      420874,
+      214022,
+      526390,
+      351300
+    ],
+    "wasmtime_version": "51.0.0",
     "ref_data_segment_bytes": 6041,
-    "ref_wasm_bytes": 59532
+    "ref_wasm_bytes": 59554
   },
   "int4_kv_cache_dequant": {
     "task_id": "int4_kv_cache_dequant",
     "title": "LLM INT4 Grouped KV-Cache Dequant & Attention Dot",
     "bounty_weight": 0.25,
-    "canonical_ref_wasm_sha256": "d9ccbda97ea8fb201f4a605ee0ddd005874b1c2d7755922c5eb2cfdafc155995",
-    "canonical_ref_fuel": 8372812,
+    "canonical_ref_wasm_sha256": "d5895ef7aa7eb2526ff40c2138ba46b2c883fb5c3f5578b7bddb3247741219fc",
+    "canonical_ref_fuel": 6712166,
+    "startup_ref_fuel_vector": [
+      303032,
+      598990,
+      429088,
+      294706
+    ],
+    "wasmtime_version": "51.0.0",
     "ref_data_segment_bytes": 6073,
-    "ref_wasm_bytes": 59881
+    "ref_wasm_bytes": 59939
   },
   "json_ndjson_scan": {
     "task_id": "json_ndjson_scan",
     "title": "Streaming NDJSON Metric Filter & Weighted Accumulator",
     "bounty_weight": 0.2,
-    "canonical_ref_wasm_sha256": "20c15d97485e1720dfbaa3029926e34cda693e4df0b2d904578f64bc31d4aebd",
-    "canonical_ref_fuel": 14867048,
+    "canonical_ref_wasm_sha256": "ebed9aae489185d38fd06231d8c9cbf677d8a7b58fefa72d0426e357aa07b136",
+    "canonical_ref_fuel": 14858893,
+    "startup_ref_fuel_vector": [
+      1042771,
+      1633050,
+      878186,
+      1663708
+    ],
+    "wasmtime_version": "51.0.0",
     "ref_data_segment_bytes": 6185,
-    "ref_wasm_bytes": 65532
+    "ref_wasm_bytes": 65554
   },
   "merkle_blake3_batch": {
     "task_id": "merkle_blake3_batch",
     "title": "Batched 256-bit ARX Merkle Inclusion Verifier",
     "bounty_weight": 0.15,
-    "canonical_ref_wasm_sha256": "51b4a2ca47ff4251a69a9ce0e3ee6dd935bb6e05e64ab5f8114b00cd77bfaf7b",
-    "canonical_ref_fuel": 13401031,
+    "canonical_ref_wasm_sha256": "5dab871223bf35540e59b84299b209bbd66f805c24e95c96400972efe8393e10",
+    "canonical_ref_fuel": 11472940,
+    "startup_ref_fuel_vector": [
+      655062,
+      541247,
+      779612,
+      1001516
+    ],
+    "wasmtime_version": "51.0.0",
     "ref_data_segment_bytes": 6153,
-    "ref_wasm_bytes": 62202
+    "ref_wasm_bytes": 62224
   },
   "rle_delta_codec": {
     "task_id": "rle_delta_codec",
     "title": "Columnar Varint-RLE Delta Decode & Hash Checksum",
     "bounty_weight": 0.15,
-    "canonical_ref_wasm_sha256": "016f94f5fb8504296944842c8300334b2a67528f69859fb59523c81c18eda233",
-    "canonical_ref_fuel": 6601600,
+    "canonical_ref_wasm_sha256": "0664c4d2bdec4de76de1f6f3c7c0e035443ab58d784723679064f62b1d0726e0",
+    "canonical_ref_fuel": 6240902,
+    "startup_ref_fuel_vector": [
+      757333,
+      548341,
+      646526,
+      479686
+    ],
+    "wasmtime_version": "51.0.0",
     "ref_data_segment_bytes": 5929,
-    "ref_wasm_bytes": 61122
+    "ref_wasm_bytes": 61144
   }
 }

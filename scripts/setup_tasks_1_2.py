@@ -1,6 +1,6 @@
 from pathlib import Path
 
-ROOT = Path("/home/dell/work/cycletithe/tasks")
+ROOT = Path(__file__).resolve().parent.parent / "tasks"
 
 SHARED_CARGO = """[package]
 name = "{name}"

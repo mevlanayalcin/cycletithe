@@ -240,3 +240,79 @@ def test_intra_epoch_champion_ratchet_blocks_tail_regression_against_earlier_adv
     assert any(r["uid"] == 2 and r["reason"].startswith("intra_epoch_champion_tail_regression") for r in rejs)
     assert cds[2] == 2
     assert math.isclose(new_f, math.log(4.0), rel_tol=1e-6)
+
+
+def test_decimal_consensus_arithmetic_golden_vectors_and_order_invariance() -> None:
+    """Pin exact 28-digit IEEE-754 decimal scoring & manifest-digest vectors under hostile ambient
+    decimal contexts (prec=3 + Inexact/Rounded/InvalidOperation traps) AND verify binary64 wire
+    parity against pinned bittensor.intents.weights.normalize on the 0.6/0.1/0.3 boundary.
+    """
+    import decimal
+    import pytest
+    from cycletithe.scoring import canonical_simplex_weights, encode_u16_weights, verify_u16_wire_parity
+    from cycletithe.subnet.validator import _hash_manifest_body
+
+    ref_costs = [100003, 200007, 300011, 400013, 500017, 600019, 700021, 800023, 900029, 1000033, 1100039, 1200041]
+    cand_costs = [61231, 119873, 179123, 241007, 298765, 360111, 419999, 480001, 539887, 600123, 659987, 720013]
+
+    # Run inside a deliberately hostile ambient decimal context (low precision + strict traps)
+    with decimal.localcontext() as hostile:
+        hostile.prec = 3
+        hostile.traps[decimal.Inexact] = True
+        hostile.traps[decimal.Rounded] = True
+        hostile.traps[decimal.InvalidOperation] = True
+
+        ok, mean_g, min_g, reason = compute_log_gain(ref_costs, cand_costs, delta_floor=0.02)
+        assert ok is True and reason == "ok"
+        assert mean_g == 0.50963091319
+        assert min_g == 0.490546588318
+
+        ev1 = MinerEvalResult(
+            uid=1, hotkey="hk_1", task_id="int8_quant_dot", epoch=1, commit_block=100,
+            commit_hash="a" * 64, artifact_hash="b" * 64, wasm_hash="c" * 64,
+            parity_ok=True, ref_costs=ref_costs, cand_costs=cand_costs, ref_fuels=ref_costs, cand_fuels=cand_costs,
+        )
+        ev2 = MinerEvalResult(
+            uid=3, hotkey="hk_3", task_id="int8_quant_dot", epoch=1, commit_block=101,
+            commit_hash="d" * 64, artifact_hash="e" * 64, wasm_hash="f" * 64,
+            parity_ok=True, ref_costs=ref_costs, cand_costs=[c // 2 for c in cand_costs],
+            ref_fuels=ref_costs, cand_fuels=[c // 2 for c in cand_costs],
+        )
+        new_f, advs, rejs, _ = score_epoch_deltas(0.0, [ev1, ev2], epoch=1, task_id="int8_quant_dot", task_bounty_weight=0.25)
+        assert rejs == [] and len(advs) == 2
+        assert new_f == 1.202782378493
+        assert advs[0].delta == 0.50963091319
+        assert advs[1].delta == 0.693151465303
+
+        # Exact decimal ledger accumulation MUST be bit-identical regardless of history_advances list order
+        sc_fwd, w_fwd, burn_fwd = update_ledger_and_weights(
+            advs, {"int8_quant_dot": 0.25}, active_uids=[0, 1, 3], current_epoch=3, decay=0.97, s_target=2.0
+        )
+        sc_rev, w_rev, burn_rev = update_ledger_and_weights(
+            list(reversed(advs)), {"int8_quant_dot": 0.25}, active_uids=[0, 1, 3], current_epoch=3, decay=0.97, s_target=2.0
+        )
+        assert sc_fwd == sc_rev and w_fwd == w_rev and burn_fwd == burn_rev
+        canon = canonical_simplex_weights(w_fwd, [0, 1, 3], scale=1_000_000)
+        u16_uids, u16_vals = encode_u16_weights(canon, [0, 1, 3])
+        assert canon == {0: 0.858538, 1: 0.059939, 3: 0.081523}
+        assert u16_uids == [0, 1, 3] and u16_vals == [65535, 4575, 6223]
+
+    # Exact boundary parity with bittensor.intents.weights.normalize on 0.6, 0.1, 0.3 (10923, NOT decimal 10922!)
+    boundary_w = {0: 0.6, 1: 0.1, 3: 0.3}
+    b_uids, b_vals = verify_u16_wire_parity(boundary_w, [0, 1, 3], require_sealed=False, require_sdk_check=True)
+    assert (b_uids, b_vals) == ([0, 1, 3], [65535, 10923, 32768])
+    with pytest.raises(ValueError, match="wire_u16_sealed_missing_or_empty"):
+        verify_u16_wire_parity(boundary_w, [0, 1, 3], None, require_sealed=True, require_sdk_check=True)
+    with pytest.raises(ValueError, match="empty_or_zero_weight_vector"):
+        verify_u16_wire_parity({0: 0.0, 1: 0.0}, [0, 1], require_sealed=False, require_sdk_check=True)
+    with pytest.raises(ValueError, match="wire_u16_parity_mismatch"):
+        verify_u16_wire_parity(boundary_w, [0, 1, 3], {"uids": [0, 1, 3], "values": [65535, 10922, 32768]}, require_sdk_check=True)
+
+    # Cross-runtime canonical manifest digest golden vector (identical across Python 3.11/3.12/3.13 & x86_64/arm64)
+    body = {
+        "netuid": 673, "execution_mode": "live", "epoch": 1, "parent_epoch": 0, "parent_manifest_digest": "",
+        "advances": [{"epoch": a.epoch, "task_id": a.task_id, "uid": a.uid, "delta": a.delta, "prev_frontier": a.prev_frontier, "new_frontier": a.new_frontier, "bounty_weight": a.bounty_weight} for a in advs],
+        "weights": {str(u): canon[u] for u in [0, 1, 3]},
+        "u16_weights": {"uids": u16_uids, "values": u16_vals},
+    }
+    assert _hash_manifest_body(body) == "b29b7c4ec43b81db1ded6f7c74014091d0ac253335fd0b89faee1de6fe0da507"

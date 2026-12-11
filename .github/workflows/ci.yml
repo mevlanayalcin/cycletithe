@@ -32,10 +32,12 @@ jobs:
         run: |
           PYTHONPATH=. pytest -v
 
-      - name: Verify deterministic 10-epoch WASM simulation replay
+      - name: Verify deterministic 10-epoch WASM simulation replay matches committed receipt
         run: |
+          sha256sum web/data/epoch_receipts.json > /tmp/committed.sha
           PYTHONPATH=. python -m cycletithe.sim.adversarial_sim
           sha256sum web/data/epoch_receipts.json > /tmp/run1.sha
           PYTHONPATH=. python -m cycletithe.sim.adversarial_sim
           sha256sum web/data/epoch_receipts.json > /tmp/run2.sha
+          diff -u /tmp/committed.sha /tmp/run1.sha
           diff -u /tmp/run1.sha /tmp/run2.sha

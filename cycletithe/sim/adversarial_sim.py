@@ -110,14 +110,16 @@ def run_simulation(
     ) -> MinerEvalResult:
         hotkey = f"sim-hk-{uid:02d}"
         salt = f"ep{epoch}-u{uid}".encode("utf-8")
-        chash = make_commit_hash(raw_sources[task_id][variant], hotkey, salt)
-        # Obfuscated Sybil clones bypass naive source-hash deduplication in SN83 counterfactuals,
-        # while still receiving zero marginal delta under CycleTithe.
-        ahash = (
-            hashlib.blake2b(f"obfuscated-clone-{uid}-{task_id}".encode("utf-8"), digest_size=32).hexdigest()
+        # Real comment-obfuscated source variants per Sybil clone (different raw SHA-256)
+        raw_src = (
+            raw_sources[task_id][variant] + f"\n// sybil_clone_variant_{uid}\n".encode("utf-8")
             if uid >= 10
-            else artifact_hashes[task_id][variant]
+            else raw_sources[task_id][variant]
         )
+        chash = make_commit_hash(raw_src, hotkey, salt)
+        # In the synthetic SN83 comparator, naive per-UID raw-source deduplication fails on
+        # comment-obfuscated clones while CycleTithe still awards strictly 0.0 marginal delta.
+        ahash = hashlib.blake2b(raw_src, digest_size=32).hexdigest() if uid >= 10 else artifact_hashes[task_id][variant]
         ckey = (epoch, task_id, variant)
         if ckey not in epoch_wasm_cache:
             epoch_wasm_cache[ckey] = meter.evaluate_candidate(

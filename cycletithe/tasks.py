@@ -74,19 +74,26 @@ def load_pinned_contracts() -> dict[str, dict[str, object]]:
     return {}
 
 
-def load_tasks(tasks_root: Path = TASKS_ROOT) -> dict[str, TaskSpec]:
+def load_tasks(tasks_root: Path = TASKS_ROOT, *, require_pinned: bool = False) -> dict[str, TaskSpec]:
     pinned = load_pinned_contracts()
+    if require_pinned and not pinned:
+        raise RuntimeError(f"missing_pinned_contracts:{CONTRACTS_PATH}")
     out: dict[str, TaskSpec] = {}
     for task_id, meta in DEFAULT_TASK_META.items():
         tdir = tasks_root / task_id
         if not tdir.is_dir():
+            if require_pinned:
+                raise RuntimeError(f"missing_task_directory:{tdir}")
             continue
         pin = pinned.get(task_id, {})
+        ref_sha = str(pin.get("canonical_ref_wasm_sha256", "")).strip()
+        if require_pinned and len(ref_sha) != 64:
+            raise RuntimeError(f"missing_or_invalid_pinned_ref_hash:{task_id}")
         contract = TaskContract(
             task_id=task_id,
             title=str(meta["title"]),
             bounty_weight=float(meta["bounty_weight"]),
-            canonical_ref_wasm_sha256=str(pin.get("canonical_ref_wasm_sha256", "")),
+            canonical_ref_wasm_sha256=ref_sha,
             canonical_ref_fuel=int(pin.get("canonical_ref_fuel", 0)),
             fuel_cap=int(meta["fuel_cap"]),
         )
@@ -99,4 +106,6 @@ def load_tasks(tasks_root: Path = TASKS_ROOT) -> dict[str, TaskSpec]:
             contract=contract,
             generate_inputs=_load_generator(tdir / "generator.py"),
         )
+    if require_pinned and len(out) != len(DEFAULT_TASK_META):
+        raise RuntimeError(f"incomplete_task_registry:{len(out)}!={len(DEFAULT_TASK_META)}")
     return out

@@ -18,8 +18,21 @@ pub fn solve(input: &[u8], out: &mut Vec<u8>) {
         return;
     }
     let n_groups = head_dim / 32;
-    let token_stride = n_groups * 2 + n_groups + (head_dim / 2);
-    let expected = 16 + head_dim + seq_len * token_stride;
+    let token_stride = match n_groups
+        .checked_mul(3)
+        .and_then(|v| v.checked_add(head_dim / 2))
+    {
+        Some(v) => v,
+        None => return,
+    };
+    let expected = match seq_len
+        .checked_mul(token_stride)
+        .and_then(|v| v.checked_add(head_dim))
+        .and_then(|v| v.checked_add(16))
+    {
+        Some(v) => v,
+        None => return,
+    };
     if input.len() < expected {
         return;
     }

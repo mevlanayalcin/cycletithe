@@ -178,40 +178,40 @@
         <span>Verifiable WASM Optimization Subnet · Bittensor Finney Testnet NetUID 673</span>
       </div>
       <div class="badges">
-        <div class="badge-live" id="live-badge">LIVE FINNEY TESTNET · NETUID 673</div>
+        <div class="badge-live" id="live-badge">FINNEY TESTNET RECEIPT ARCHIVE · NETUID 673</div>
         <div class="badge" id="sim-notice">SIMULATION — NO CHAIN TRANSACTION</div>
       </div>
     </div>
 
     <div class="card col-12" id="live-testnet-card" style="margin-bottom:16px;">
       <h2>
-        Live Finney Testnet · NetUID 673 On-Chain Proof &amp; Dual-Validator Consensus
+        Finney Testnet · NetUID 673 Archived On-Chain Proof &amp; Dual-Validator Consensus
         <span class="tag" id="live-meta-tag">loading /api/testnet...</span>
       </h2>
       <div class="kpi-row" id="live-kpis">
-        <div class="kpi"><div class="lbl">Live Subnet / Block</div><div class="val good" id="lkpi-netuid">NetUID 673</div></div>
-        <div class="kpi"><div class="lbl">Dual-Validator Parity (UID 0 vs UID 2)</div><div class="val good" id="lkpi-consensus">--</div></div>
-        <div class="kpi"><div class="lbl">Live Adversary UID 4 Weight</div><div class="val good" id="lkpi-adv4">--</div></div>
-        <div class="kpi"><div class="lbl">Drand Round / Timelock Commit</div><div class="val" id="lkpi-drand">--</div></div>
+        <div class="kpi"><div class="lbl">Subnet / Observed Block</div><div class="val good" id="lkpi-netuid">NetUID 673</div></div>
+        <div class="kpi"><div class="lbl">Dual-Validator Parity (UID 0 vs UID 2)</div><div class="val good" id="lkpi-consensus">unknown</div></div>
+        <div class="kpi"><div class="lbl">Adversary UID 4 Target Weight</div><div class="val good" id="lkpi-adv4">unknown</div></div>
+        <div class="kpi"><div class="lbl">Future Drand Round / Timelock Commit</div><div class="val" id="lkpi-drand">unknown</div></div>
       </div>
       <div class="grid">
         <div class="col-6">
           <table id="live-meta-tbl">
-            <thead><tr><th>UID</th><th>Role / Strategy</th><th>Stake (α₆₇₃)</th><th>Permit</th><th>Live Weight</th><th>Axon / Last Update</th></tr></thead>
+            <thead><tr><th>UID</th><th>Role / Strategy</th><th>Stake (α₆₇₃)</th><th>Permit / Active</th><th>Target Weight</th><th>Axon / Last Update</th></tr></thead>
             <tbody></tbody>
           </table>
         </div>
         <div class="col-6">
-          <pre id="live-proof-pre">Waiting for live NetUID 673 receipt (/api/testnet)...</pre>
+          <pre id="live-proof-pre">Waiting for NetUID 673 receipt (/api/testnet)...</pre>
         </div>
       </div>
     </div>
 
     <div class="kpi-row" id="kpis">
       <div class="kpi"><div class="lbl">Sybil Farm Max Weight (CycleTithe)</div><div class="val good" id="kpi-sybil-ct">--</div></div>
-      <div class="kpi"><div class="lbl">Sybil Capture (SN83 Baseline)</div><div class="val bad" id="kpi-sybil-sn83">--</div></div>
-      <div class="kpi"><div class="lbl">Wasmtime Fuel vs Zen 5 r</div><div class="val" id="kpi-corr">--</div></div>
-      <div class="kpi"><div class="lbl">Epoch-100 Stagnation Burn</div><div class="val warn" id="kpi-burn100">--</div></div>
+      <div class="kpi"><div class="lbl">Sybil Capture (Synthetic SN83 Baseline)</div><div class="val bad" id="kpi-sybil-sn83">--</div></div>
+      <div class="kpi"><div class="lbl">Wasmtime Fuel vs Native Zen 5 r</div><div class="val" id="kpi-corr">--</div></div>
+      <div class="kpi"><div class="lbl">Epoch-100 Stagnation Reserve Target (UID 0)</div><div class="val warn" id="kpi-burn100">--</div></div>
     </div>
 
     <div class="grid">
@@ -240,12 +240,12 @@
       </div>
 
       <div class="card col-12">
-        <h2>10-Epoch Proof-of-Optimization Receipt Explorer <span class="tag">client-side verified</span></h2>
+        <h2>10-Epoch Proof-of-Optimization Receipt Explorer <span class="tag">weight sum check (synthetic comparator)</span></h2>
         <table id="receipt-tbl">
           <thead>
             <tr>
               <th>Epoch</th><th>Frontier Advances</th><th>Honest w</th><th>Sybil w</th>
-              <th>SN83 Sybil w</th><th>w_burn</th><th>Audit Digest</th><th>Receipt Sum Check</th>
+              <th>Synthetic SN83 w</th><th>UID 0 Reserve</th><th>Audit Digest</th><th>Weight Sum Check</th>
             </tr>
           </thead>
           <tbody></tbody>
@@ -255,66 +255,119 @@
   </div>
 
   <script>
+    function makeCell(text, cls) {
+      const td = document.createElement('td');
+      if (cls) td.className = cls;
+      td.textContent = text;
+      return td;
+    }
+
+    function appendBar(parent, label, pctText, widthPct, colorVar, numCls) {
+      const wrap = document.createElement('div');
+      wrap.className = 'bar-wrap';
+      const lbl = document.createElement('div');
+      lbl.className = 'bar-lbl';
+      lbl.textContent = label;
+      const track = document.createElement('div');
+      track.className = 'bar-track';
+      const fill = document.createElement('div');
+      fill.className = 'bar-fill';
+      fill.style.width = `${Math.max(0, Math.min(100, widthPct)).toFixed(1)}%`;
+      fill.style.background = `var(${colorVar})`;
+      track.appendChild(fill);
+      const num = document.createElement('div');
+      num.className = 'bar-num' + (numCls ? (' ' + numCls) : '');
+      num.textContent = pctText;
+      wrap.append(lbl, track, num);
+      parent.appendChild(wrap);
+    }
+
     async function loadAll() {
-      const [recRes, corRes, tnRes] = await Promise.all([
-        fetch('/api/receipts'),
-        fetch('/api/correlation'),
-        fetch('/api/testnet'),
-      ]);
-      if (tnRes.ok) {
-        const tn = await tnRes.json();
-        renderTestnetLive(tn);
-      }
-      if (recRes.ok) {
-        const receipts = await recRes.json();
-        renderReceipts(receipts);
-      }
-      if (corRes.ok) {
-        const corr = await corRes.json();
-        renderCorrelation(corr);
+      try {
+        const [recRes, corRes, tnRes] = await Promise.all([
+          fetch('/api/receipts'),
+          fetch('/api/correlation'),
+          fetch('/api/testnet'),
+        ]);
+        if (tnRes.ok) {
+          renderTestnetLive(await tnRes.json());
+        } else {
+          markTestnetError(`HTTP ${tnRes.status}`);
+        }
+        if (recRes.ok) {
+          renderReceipts(await recRes.json());
+        } else {
+          document.getElementById('kpi-sybil-ct').textContent = 'ERR';
+        }
+        if (corRes.ok) {
+          renderCorrelation(await corRes.json());
+        } else {
+          document.getElementById('kpi-corr').textContent = 'ERR';
+        }
+      } catch (err) {
+        markTestnetError(String(err));
       }
       await runSim();
     }
 
+    function markTestnetError(msg) {
+      const badge = document.getElementById('live-badge');
+      badge.textContent = 'TESTNET RECEIPT UNAVAILABLE';
+      badge.className = 'badge';
+      document.getElementById('live-meta-tag').textContent = `error: ${msg}`;
+      document.getElementById('lkpi-consensus').textContent = 'unknown';
+      document.getElementById('lkpi-adv4').textContent = 'unknown';
+      document.getElementById('lkpi-drand').textContent = 'unknown';
+      document.getElementById('live-proof-pre').textContent = `Receipt endpoint unavailable: ${msg}`;
+    }
+
     function renderTestnetLive(data) {
       if (!data || !data.live_available) {
-        document.getElementById('live-meta-tag').textContent = 'offline mode (no live receipt file)';
+        markTestnetError('no archived receipt file');
         return;
       }
       const c = data.dual_validator_consensus || {};
-      const allOk = c.cost_matrix_identical && c.weights_identical && c.advances_identical && c.adversary_uid4_zero_weight;
-      document.getElementById('live-meta-tag').textContent = `block ${data.block} · ${data.generated_at_utc}`;
-      document.getElementById('lkpi-netuid').textContent = `NetUID ${data.netuid} · #${data.block}`;
-      document.getElementById('lkpi-consensus').textContent = allOk ? 'BIT-EXACT (100%)' : 'CHECK';
+      const allOk = Boolean(c.cost_matrix_identical && c.weights_identical && c.advances_identical && c.adversary_uid4_zero_weight);
+      document.getElementById('live-meta-tag').textContent = `archived snapshot · block ${data.block ?? 'unknown'} · ${data.generated_at_utc ?? 'unknown'}`;
+      document.getElementById('lkpi-netuid').textContent = `NetUID ${data.netuid} · #${data.block ?? '?'}`;
+      document.getElementById('lkpi-consensus').textContent = allOk ? 'IDENTICAL VECTORS' : 'CHECK';
       const wMap = (data.validator_val1 && data.validator_val1.weights) || (data.validator_owner && data.validator_owner.weights) || {};
-      document.getElementById('lkpi-adv4').textContent = Number(wMap['4'] ?? 0).toFixed(4);
+      const adv4Val = wMap['4'];
+      document.getElementById('lkpi-adv4').textContent = adv4Val !== undefined ? Number(adv4Val).toFixed(4) : 'unknown';
       const subV1 = (data.validator_val1 && data.validator_val1.submit_result) || {};
       const subV0 = (data.validator_owner && data.validator_owner.submit_result) || {};
-      const dr = (data.drand_beacon && data.drand_beacon.round) || '--';
-      document.getElementById('lkpi-drand').textContent = `${dr} · ${subV1.extrinsic_id || subV0.extrinsic_id || 'submitted'}`;
+      const dr = (data.drand_beacon && data.drand_beacon.round) || 'unknown';
+      document.getElementById('lkpi-drand').textContent = `${dr} · ${subV1.extrinsic_id || subV0.extrinsic_id || 'pending'}`;
 
       const roleMap = {
-        0: 'owner / validator + burn',
+        0: 'owner / validator + UID 0 reserve target',
         1: 'miner1 (honest_v1)',
-        2: 'val1 (independent validator)',
+        2: 'val1 (second validator key)',
         3: 'miner2 (honest_v2)',
         4: 'adversary (overfitter)',
       };
       const tbody = document.querySelector('#live-meta-tbl tbody');
-      tbody.innerHTML = '';
+      tbody.replaceChildren();
       for (const n of data.metagraph || []) {
         const w = wMap[String(n.uid)];
-        const wText = w !== undefined ? Number(w).toFixed(4) : '--';
-        const wCls = n.uid === 4 && Number(w) === 0 ? 'good' : (Number(w) > 0 && n.uid !== 0 ? 'good' : '');
+        const wText = w !== undefined ? Number(w).toFixed(4) : 'unknown';
+        const wCls = (n.uid === 4 && w !== undefined && Number(w) === 0) ? 'good' : (w !== undefined && Number(w) > 0 && n.uid !== 0 ? 'good' : '');
         const tr = document.createElement('tr');
-        tr.innerHTML = `
-          <td>UID ${n.uid}</td>
-          <td>${roleMap[n.uid] || n.hotkey.slice(0, 10)}</td>
-          <td>${n.total_stake || '--'}</td>
-          <td><span class="pill ${n.validator_permit ? 'ok' : ''}">${n.validator_permit ? 'YES' : 'NO'}</span></td>
-          <td class="${wCls}">${wText}</td>
-          <td>${n.axon_endpoint ? n.axon_endpoint.replace('http://', '') : ('blk ' + n.last_update)}</td>
-        `;
+        tr.appendChild(makeCell(`UID ${n.uid}`));
+        tr.appendChild(makeCell(roleMap[n.uid] || String(n.hotkey || '').slice(0, 10)));
+        tr.appendChild(makeCell(String(n.total_stake || '--')));
+
+        const tdPermit = document.createElement('td');
+        const pill = document.createElement('span');
+        const activeFlag = n.chain_active === true ? 'ACTIVE' : (n.chain_active === false ? 'INACTIVE' : 'N/A');
+        pill.className = 'pill' + (n.validator_permit ? ' ok' : '');
+        pill.textContent = `${n.validator_permit ? 'PERMIT' : 'MINER'} · ${activeFlag}`;
+        tdPermit.appendChild(pill);
+        tr.appendChild(tdPermit);
+
+        tr.appendChild(makeCell(wText, wCls));
+        const epStr = n.axon_endpoint ? String(n.axon_endpoint).replace(/^https?:\/\//, '') : (`blk ${n.last_update ?? '?'}`);
+        tr.appendChild(makeCell(epStr));
         tbody.appendChild(tr);
       }
 
@@ -322,21 +375,24 @@
       const advs = (data.validator_val1 && data.validator_val1.advances) || (data.validator_owner && data.validator_owner.advances) || [];
       const rejs = (data.validator_val1 && data.validator_val1.rejections) || (data.validator_owner && data.validator_owner.rejections) || [];
       const prior = data.prior_epochs || [];
+      const blsTag = (data.drand_beacon || {}).bls_verified ? 'BLS12-381 VERIFIED' : ((data.drand_beacon || {}).source || 'archived');
       const lines = [
+        `Receipt Archive Notice: Snapshot captured at block #${data.block ?? '?'} (not live RPC poll).`,
         `Genesis NetUID 673: register_subnet=8596581-0007 | identity=8596584-0007 | start_call=8596587-0006`,
-        `Live Epoch ${data.epoch} | Pinned Drand Quicknet Round: ${dr} (${(data.drand_beacon || {}).source || 'live'})`,
-        `On-Chain Channel Commitments: ${commits.length} compact ct1|... payloads (max ${Math.max(0, ...commits.map(x => x.wire_bytes || 0))}B <= 128B cap)`,
-        `Dual-Validator Consensus (UID 0 owner vs UID 2 val1):`,
+        `Epoch ${data.epoch} | Drand Quicknet Round: ${dr} (${blsTag}) | Deadline Block: ${data.commit_deadline_block ?? '?'}`,
+        `On-Chain Channel Commitments: ${commits.length} compact ct1|... payloads (max ${Math.max(0, ...commits.map(x => Number(x.wire_bytes) || 0))}B <= 128B cap)`,
+        `Dual-Validator Parity (${data.execution_topology || 'two validator keys'}):`,
         `  cost_matrix_identical=${c.cost_matrix_identical} | weights_identical=${c.weights_identical} | advances_identical=${c.advances_identical}`,
-        `  UID 0 audit_digest: ${((data.validator_owner || {}).audit_digest || '').slice(0, 24)}...`,
-        `  UID 2 audit_digest: ${((data.validator_val1 || {}).audit_digest || '').slice(0, 24)}...`,
-        `Live Weight Commit (UID 2 val1): eid=${subV1.extrinsic_id || '--'} mode=${subV1.mode || '--'} reveal_round=${subV1.reveal_round || '--'}`,
-        `Live Weight Commit (UID 0 owner): eid=${subV0.extrinsic_id || '--'} mode=${subV0.mode || '--'} reveal_round=${subV0.reveal_round || '--'}`,
-        `Live Frontier Advances (${advs.length}): ` + advs.slice(0, 5).map(a => `UID ${a.uid} ${a.task_id} (+${Number(a.delta).toFixed(3)})`).join(', '),
-        `Live Rejections (${rejs.length}): ` + rejs.slice(0, 5).map(r => `UID ${r.uid} ${r.task_id} (${r.reason})`).join(', '),
+        `  UID 0 audit_digest: ${String((data.validator_owner || {}).audit_digest || '').slice(0, 24)}...`,
+        `  UID 2 audit_digest: ${String((data.validator_val1 || {}).audit_digest || '').slice(0, 24)}...`,
+        `Weight Commit (UID 2 val1): eid=${subV1.extrinsic_id || 'none'} mode=${subV1.mode || 'none'} reveal_round=${subV1.reveal_round || 'none'}`,
+        `Weight Commit (UID 0 owner): eid=${subV0.extrinsic_id || 'none'} mode=${subV0.mode || 'none'} reveal_round=${subV0.reveal_round || 'none'}`,
+        `Revealed Chain Weights at Snapshot: ${data.onchain_weights_current || 'unknown'}`,
+        `Frontier Advances (${advs.length}): ` + advs.slice(0, 5).map(a => `UID ${a.uid} ${a.task_id} (+${Number(a.delta).toFixed(3)})`).join(', '),
+        `Rejections (${rejs.length}): ` + rejs.slice(0, 5).map(r => `UID ${r.uid} ${r.task_id} (${r.reason})`).join(', '),
       ];
       for (const p of prior) {
-        lines.push(`Prior Epoch ${p.epoch} Converged On-Chain Weights: ${p.onchain_weights_converged || '--'}`);
+        lines.push(`Prior Epoch ${p.epoch} Snapshot: advances=${p.advances_count ?? '?'} owner=${(p.owner_submit || {}).extrinsic_id || '?'} val1=${(p.val1_submit || {}).extrinsic_id || '?'}`);
       }
       document.getElementById('live-proof-pre').textContent = lines.join('\n');
     }
@@ -344,29 +400,29 @@
     function renderReceipts(data) {
       document.getElementById('sim-notice').textContent = data.notice || 'SIMULATION — NO CHAIN TRANSACTION';
       const inv = data.invariants || {};
-      document.getElementById('kpi-sybil-ct').textContent = (inv.sybil_clone_farm_max_weight ?? 0).toFixed(4);
-      document.getElementById('kpi-sybil-sn83').textContent = ((inv.sn83_sybil_capture_epoch1 ?? 0) * 100).toFixed(1) + '%';
-      document.getElementById('kpi-burn100').textContent = ((inv.epoch100_stagnation_burn ?? 0) * 100).toFixed(1) + '%';
+      document.getElementById('kpi-sybil-ct').textContent = inv.sybil_clone_farm_max_weight !== undefined ? Number(inv.sybil_clone_farm_max_weight).toFixed(4) : 'unknown';
+      document.getElementById('kpi-sybil-sn83').textContent = inv.sn83_sybil_capture_epoch1 !== undefined ? ((Number(inv.sn83_sybil_capture_epoch1) * 100).toFixed(1) + '%') : 'unknown';
+      document.getElementById('kpi-burn100').textContent = inv.epoch100_stagnation_burn !== undefined ? ((Number(inv.epoch100_stagnation_burn) * 100).toFixed(1) + '%') : 'unknown';
 
       const tbody = document.querySelector('#receipt-tbl tbody');
-      tbody.innerHTML = '';
+      tbody.replaceChildren();
       for (const ep of data.epochs || []) {
         const advText = ep.advances.length
-          ? ep.advances.map(a => `UID ${a.uid} (${a.task_id}: +${a.delta.toFixed(3)})`).join('; ')
+          ? ep.advances.map(a => `UID ${a.uid} (${a.task_id}: +${Number(a.delta).toFixed(3)})`).join('; ')
           : 'none (stagnation decay)';
-        const wSum = Object.values(ep.weights || {}).reduce((acc, x) => acc + x, 0);
+        const wSum = Object.values(ep.weights || {}).reduce((acc, x) => acc + Number(x), 0);
         const sumOk = Math.abs(wSum - 1.0) < 1e-4;
         const tr = document.createElement('tr');
-        tr.innerHTML = `
-          <td>${ep.epoch}</td>
-          <td>${advText}</td>
-          <td class="good">${ep.honest_total_weight.toFixed(4)}</td>
-          <td class="good">${ep.cycletithe_sybil_and_copier_share.toFixed(4)}</td>
-          <td class="bad">${(ep.sn83_sybil_and_copier_share * 100).toFixed(1)}%</td>
-          <td class="warn">${ep.w_burn.toFixed(4)}</td>
-          <td>${ep.audit_digest.slice(0, 14)}...</td>
-          <td class="${sumOk ? 'good' : 'bad'}">${wSum.toFixed(6)} (${sumOk ? 'OK' : 'ERR'})</td>
-        `;
+        tr.append(
+          makeCell(String(ep.epoch)),
+          makeCell(advText),
+          makeCell(Number(ep.honest_total_weight).toFixed(4), 'good'),
+          makeCell(Number(ep.cycletithe_sybil_and_copier_share).toFixed(4), 'good'),
+          makeCell((Number(ep.sn83_sybil_and_copier_share) * 100).toFixed(1) + '%', 'bad'),
+          makeCell(Number(ep.w_burn).toFixed(4), 'warn'),
+          makeCell(String(ep.audit_digest || '').slice(0, 14) + '...'),
+          makeCell(`${wSum.toFixed(6)} (${sumOk ? 'OK' : 'ERR'})`, sumOk ? 'good' : 'bad'),
+        );
         tbody.appendChild(tr);
       }
     }
@@ -374,24 +430,26 @@
     function renderCorrelation(data) {
       document.getElementById('kpi-corr').textContent = `r=${Number(data.pearson_log_speedup).toFixed(3)} / ρ=${Number(data.spearman_rank_corr).toFixed(3)}`;
       const tbody = document.querySelector('#corr-tbl tbody');
-      tbody.innerHTML = '';
+      tbody.replaceChildren();
       for (const b of data.benchmarks || []) {
         const tr = document.createElement('tr');
-        tr.innerHTML = `
-          <td>${b.task_id}</td>
-          <td>${b.variant}</td>
-          <td>${b.fuel_speedup.toFixed(2)}x</td>
-          <td>${b.native_speedup.toFixed(2)}x</td>
-          <td class="good">${b.mean_log_gain.toFixed(4)}</td>
-          <td>${b.min_log_gain.toFixed(4)}</td>
-        `;
+        tr.append(
+          makeCell(String(b.task_id)),
+          makeCell(String(b.variant)),
+          makeCell(`${Number(b.fuel_speedup).toFixed(2)}x`),
+          makeCell(`${Number(b.native_speedup).toFixed(2)}x`),
+          makeCell(Number(b.mean_log_gain).toFixed(4), 'good'),
+          makeCell(Number(b.min_log_gain).toFixed(4)),
+        );
         tbody.appendChild(tr);
       }
       const advs = data.adversarial_gate_checks || [];
       const rejected = advs.filter(a => String(a.outcome).startsWith('rejected:')).length;
-      document.getElementById('adv-summary').innerHTML =
-        `<pre>Adversarial Gate Verification: ${rejected}/${advs.length} rejected\n` +
-        advs.map(a => `  ${a.task_id} | ${a.adversary} -> ${a.outcome}`).join('\n') + '</pre>';
+      const pre = document.createElement('pre');
+      pre.textContent = `Adversarial Gate Verification: ${rejected}/${advs.length} rejected\n` +
+        advs.map(a => `  ${a.task_id} | ${a.adversary} -> ${a.outcome}`).join('\n');
+      const box = document.getElementById('adv-summary');
+      box.replaceChildren(pre);
     }
 
     async function runSim() {
@@ -401,41 +459,38 @@
         decay: Number(document.getElementById('in-decay').value),
         s_target: Number(document.getElementById('in-starget').value),
       };
-      const res = await fetch('/api/simulate', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      });
-      const d = await res.json();
-      document.getElementById('sim-bars').innerHTML = `
-        <div class="bar-wrap">
-          <div class="bar-lbl">CycleTithe Sybil (${payload.sybil_clones}x)</div>
-          <div class="bar-track"><div class="bar-fill" style="width:${(d.sybil_total_cycletithe*100).toFixed(1)}%;background:var(--good);"></div></div>
-          <div class="bar-num good">${(d.sybil_total_cycletithe*100).toFixed(2)}%</div>
-        </div>
-        <div class="bar-wrap">
-          <div class="bar-lbl">SN83 Sybil (${payload.sybil_clones}x)</div>
-          <div class="bar-track"><div class="bar-fill" style="width:${(d.sybil_total_sn83*100).toFixed(1)}%;background:var(--bad);"></div></div>
-          <div class="bar-num bad">${(d.sybil_total_sn83*100).toFixed(1)}%</div>
-        </div>
-        <div class="bar-wrap">
-          <div class="bar-lbl">CycleTithe Honest</div>
-          <div class="bar-track"><div class="bar-fill" style="width:${(d.honest_weight_cycletithe*100).toFixed(1)}%;background:var(--accent);"></div></div>
-          <div class="bar-num">${(d.honest_weight_cycletithe*100).toFixed(1)}%</div>
-        </div>
-      `;
-      const tbody = document.querySelector('#sim-burn-tbl tbody');
-      tbody.innerHTML = '';
-      for (const row of d.burn_curve || []) {
-        const tr = document.createElement('tr');
-        tr.innerHTML = `
-          <td>+${row.stagnant_step}</td>
-          <td>${row.epoch}</td>
-          <td>${row.honest_weight.toFixed(4)}</td>
-          <td class="good">${row.sybil_weight.toFixed(4)}</td>
-          <td class="warn">${row.w_burn.toFixed(4)}</td>
-        `;
-        tbody.appendChild(tr);
+      const bars = document.getElementById('sim-bars');
+      try {
+        const res = await fetch('/api/simulate', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        });
+        if (!res.ok) {
+          bars.textContent = `Simulation error: HTTP ${res.status}`;
+          return;
+        }
+        const d = await res.json();
+        bars.replaceChildren();
+        appendBar(bars, `CycleTithe Sybil (${payload.sybil_clones}x)`, `${(d.sybil_total_cycletithe * 100).toFixed(2)}%`, d.sybil_total_cycletithe * 100, '--good', 'good');
+        appendBar(bars, `Synthetic SN83 (${payload.sybil_clones}x)`, `${(d.sybil_total_sn83 * 100).toFixed(1)}%`, d.sybil_total_sn83 * 100, '--bad', 'bad');
+        appendBar(bars, 'CycleTithe Honest', `${(d.honest_weight_cycletithe * 100).toFixed(1)}%`, d.honest_weight_cycletithe * 100, '--accent', '');
+
+        const tbody = document.querySelector('#sim-burn-tbl tbody');
+        tbody.replaceChildren();
+        for (const row of d.burn_curve || []) {
+          const tr = document.createElement('tr');
+          tr.append(
+            makeCell(`+${row.stagnant_step}`),
+            makeCell(String(row.epoch)),
+            makeCell(Number(row.honest_weight).toFixed(4)),
+            makeCell(Number(row.sybil_weight).toFixed(4), 'good'),
+            makeCell(Number(row.w_burn).toFixed(4), 'warn'),
+          );
+          tbody.appendChild(tr);
+        }
+      } catch (err) {
+        bars.textContent = `Simulation unavailable: ${err}`;
       }
     }
 

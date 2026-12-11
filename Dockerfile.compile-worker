@@ -1,0 +1,31 @@
+# Unprivileged, networkless Rust->WASM compile worker for production CycleTithe validators.
+# Pinned to the exact Rust toolchain (1.100.1) & wasm32-wasip1 target used in tasks/contracts.json.
+#
+# Build once:
+#   docker build -f Dockerfile.compile-worker -t cycletithe-compile-worker:1.100.1 .
+#
+# Invoke via CYCLETITHE_BUILD_WRAPPER (sandbox.py substitutes {BUILD_DIR}, auto-names container for
+# `docker rm -f` cleanup on timeout, and appends `cargo build ...`; in-container `timeout -s KILL`
+# bounds lifetime even if the host client disconnects):
+#   export CYCLETITHE_BUILD_WRAPPER="docker run --rm --network=none --read-only --cap-drop=ALL --security-opt=no-new-privileges --pids-limit=64 --memory=2g --cpus=2 --tmpfs /tmp:rw,noexec,nosuid,size=256m -u 65532:65532 -v {BUILD_DIR}:/build/crate:rw cycletithe-compile-worker:1.100.1 timeout -s KILL {TIMEOUT_SEC}"
+FROM debian:bookworm-slim AS base
+
+ARG RUST_VERSION=1.100.1
+ENV RUSTUP_HOME=/rustup \
+    CARGO_HOME=/cargo \
+    PATH=/cargo/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl && \
+    curl -fsSL https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain "${RUST_VERSION}" && \
+    rustup target add wasm32-wasip1 && \
+    mkdir -p /build/crate && \
+    chown -R 65532:65532 /build/crate && \
+    chmod -R a+rX /rustup /cargo && \
+    apt-get purge -y curl && apt-get autoremove -y && rm -rf /var/lib/apt/lists/*
+
+USER 65532:65532
+WORKDIR /build/crate
+ENV CARGO_NET_OFFLINE=true \
+    CARGO_PROFILE_RELEASE_CODEGEN_UNITS=1 \
+    CARGO_PROFILE_RELEASE_LTO=true \
+    RUSTFLAGS="--remap-path-prefix=/build/crate=/build/crate --remap-path-prefix=/cargo=/cargo --remap-path-prefix=/rustup=/rustup"

@@ -180,10 +180,19 @@ class DeterministicWasmMeter:
         if disallowed:
             raise MeterError(f"disallowed_imports:{sorted(disallowed)}")
 
-        export_names = {exp.name for exp in mod.exports}
+        export_map = {exp.name: exp.type for exp in mod.exports}
         for req in ("memory", "alloc", "run"):
-            if req not in export_names:
+            if req not in export_map:
                 raise MeterError(f"missing_export:{req}")
+        if not isinstance(export_map["memory"], wasmtime.MemoryType):
+            raise MeterError("invalid_export_type:memory")
+        alloc_ty = export_map["alloc"]
+        run_ty = export_map["run"]
+        i32 = wasmtime.ValType.i32()
+        if not isinstance(alloc_ty, wasmtime.FuncType) or list(alloc_ty.params) != [i32] or list(alloc_ty.results) != [i32]:
+            raise MeterError("invalid_export_signature:alloc")
+        if not isinstance(run_ty, wasmtime.FuncType) or list(run_ty.params) != [i32, i32, i32, i32] or list(run_ty.results) != [i32]:
+            raise MeterError("invalid_export_signature:run")
         return mod, wasm_sha, data_bytes
 
     def run_sample(
@@ -213,16 +222,35 @@ class DeterministicWasmMeter:
 
             pages_before = mem.size(store)
 
-            in_ptr = int(alloc_fn(store, len(input_bytes))) if len(input_bytes) > 0 else 0
+            in_ptr = int(alloc_fn(store, len(input_bytes)))
+            mem_len = int(mem.data_len(store))
             if len(input_bytes) > 0:
+                if in_ptr <= 0 or in_ptr + len(input_bytes) > mem_len:
+                    raise MeterError(f"invalid_alloc_input_range:{in_ptr}+{len(input_bytes)}>{mem_len}")
                 mem.write(store, input_bytes, in_ptr)
             out_ptr = int(alloc_fn(store, out_cap))
+            mem_len = int(mem.data_len(store))
+            if out_cap > 0 and (out_ptr <= 0 or out_ptr + out_cap > mem_len):
+                raise MeterError(f"invalid_alloc_output_range:{out_ptr}+{out_cap}>{mem_len}")
 
             written = int(run_fn(store, in_ptr, len(input_bytes), out_ptr, out_cap))
             fuel_left = store.get_fuel()
             pages_after = mem.size(store)
         except MeterError:
             raise
+        except wasmtime.Trap as exc:
+            tcode = getattr(exc, "trap_code", None)
+            if tcode == wasmtime.TrapCode.OUT_OF_FUEL:
+                raise MeterError("fuel_cap_exceeded") from exc
+            if tcode in (
+                wasmtime.TrapCode.MEMORY_OUT_OF_BOUNDS,
+                wasmtime.TrapCode.STACK_OVERFLOW,
+            ):
+                raise MeterError(f"memory_trap:{tcode}") from exc
+            msg = str(exc)
+            if "fuel" in msg.lower():
+                raise MeterError("fuel_cap_exceeded") from exc
+            raise MeterError(f"wasm_trap:{msg[:120]}") from exc
         except Exception as exc:
             msg = str(exc)
             if "fuel" in msg.lower():
@@ -233,6 +261,9 @@ class DeterministicWasmMeter:
 
         if written < 0 or written > out_cap:
             raise MeterError(f"invalid_output_length:{written}")
+        mem_len_post = int(mem.data_len(store))
+        if out_ptr + written > mem_len_post:
+            raise MeterError(f"invalid_output_bounds:{out_ptr}+{written}>{mem_len_post}")
 
         raw_out = mem.read(store, out_ptr, out_ptr + written)
         out_bytes = bytes(raw_out)

@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
+import sqlite3
 from pathlib import Path
 from typing import Any
 
@@ -17,13 +19,18 @@ from cycletithe.scoring import (
     simulate_sn83_naive_weights,
     update_ledger_and_weights,
 )
+from cycletithe.subnet.validator import default_state_dir
 
 ROOT = Path(__file__).resolve().parent.parent
 WEB_DIR = Path(__file__).resolve().parent
 RECEIPTS_PATH = WEB_DIR / "data" / "epoch_receipts.json"
 CORRELATION_PATH = ROOT / "docs" / "benchmarks" / "fuel_wallclock_correlation.json"
-TESTNET_LIVE_PATH = ROOT / "docs" / "testnet_live_epochs.json"
-LIVE_REVEALS_PATH = Path("/home/dell/.local/share/cycletithe/live_reveals.json")
+TESTNET_LIVE_PATH = Path(os.environ.get("CYCLETITHE_TESTNET_RECEIPT", str(ROOT / "docs" / "testnet_live_epochs.json")))
+LIVE_REVEALS_PATH = Path(os.environ.get("CYCLETITHE_REVEALS_PATH", str(default_state_dir() / "live_reveals.json")))
+SYNC_WINDOW_PATH = Path(os.environ.get("CYCLETITHE_WINDOW_PATH", str(default_state_dir() / "sync_window.json")))
+SYNC_WINDOW_DB_PATH = Path(os.environ.get("CYCLETITHE_WINDOW_DB_PATH", str(default_state_dir() / "scheduled_windows.db")))
+SYNC_WINDOW_NETWORK = os.environ.get("CYCLETITHE_NETWORK", "test").strip() or "test"
+SYNC_WINDOW_NETUID = int(os.environ.get("CYCLETITHE_NETUID", "673"))
 
 NOTICE = "SIMULATION — NO CHAIN TRANSACTION"
 
@@ -42,7 +49,7 @@ def _load_json(path: Path) -> Any:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
-app = FastAPI(title="CycleTithe Explorer & Simulator", version="0.1.0")
+app = FastAPI(title="CycleTithe Explorer & Simulator", version="0.2.0")
 
 
 @app.get("/")
@@ -66,14 +73,77 @@ def health() -> dict[str, Any]:
     }
 
 
+def _load_committed_window() -> dict[str, Any] | None:
+    """Read latest write-once committed scheduled window strictly from SQLite filtered by `(network, netuid)`.
+
+    Never serves an uncommitted JSON mirror file (`SYNC_WINDOW_PATH`).
+    """
+    if not SYNC_WINDOW_DB_PATH.exists():
+        return None
+    try:
+        with sqlite3.connect(SYNC_WINDOW_DB_PATH) as conn:
+            row = conn.execute(
+                """
+                SELECT network, netuid, epoch, commit_start_block, commit_deadline_block,
+                       announced_at_block, open_external, compilation_policy, recovery
+                FROM scheduled_windows
+                WHERE network = ? AND netuid = ?
+                ORDER BY epoch DESC LIMIT 1
+                """,
+                (str(SYNC_WINDOW_NETWORK), int(SYNC_WINDOW_NETUID)),
+            ).fetchone()
+        if row is not None:
+            st, dl = int(row[3]), int(row[4])
+            if st <= 0 or dl < st:
+                raise ValueError(f"corrupt_scheduled_window_bounds:({st},{dl})")
+            oext_raw, pol_raw = row[6], str(row[7])
+            if (
+                type(oext_raw) is not int
+                or oext_raw not in (0, 1)
+                or pol_raw not in ("isolated_worker_open_external", "trusted_hotkeys_only_host_demo")
+                or bool(oext_raw) != (pol_raw == "isolated_worker_open_external")
+            ):
+                raise ValueError(f"corrupt_scheduled_window_policy:oext={oext_raw!r}:pol={pol_raw!r}")
+            return {
+                "network": str(row[0]),
+                "netuid": int(row[1]),
+                "epoch": int(row[2]),
+                "commit_start_block": st,
+                "commit_deadline_block": dl,
+                "announced_at_block": int(row[5]),
+                "open_external": bool(oext_raw),
+                "compilation_policy": pol_raw,
+                "recovery": bool(row[8]),
+            }
+        return None
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail=f"scheduled_window_db_error:{exc}") from exc
+
+
+@app.get("/api/window")
+def get_active_window() -> dict[str, Any]:
+    """Public read-only announcement of the active/scheduled commit window."""
+    data = _load_committed_window()
+    if data is None:
+        return {"announced": False, "netuid": int(SYNC_WINDOW_NETUID), "network": str(SYNC_WINDOW_NETWORK)}
+    return {"announced": True, **data}
+
+
 @app.get("/api/testnet")
 def get_testnet_live() -> dict[str, Any]:
-    """Return verified live Bittensor Finney Testnet NetUID 673 epoch & consensus receipts."""
+    """Return archived Bittensor Finney Testnet NetUID 673 epoch & consensus receipts."""
     if not TESTNET_LIVE_PATH.exists():
-        return {"live_available": False, "netuid": 673, "network": "finney_testnet"}
+        return {"live_available": False, "receipt_archive": True, "netuid": 673, "network": "finney_testnet"}
     data = _load_json(TESTNET_LIVE_PATH)
     if isinstance(data, dict):
         data["live_available"] = True
+        data["receipt_archive"] = True
+        try:
+            win = _load_committed_window()
+            if win is not None:
+                data["active_window"] = win
+        except HTTPException:
+            pass
     return data
 
 
@@ -86,6 +156,23 @@ def get_public_reveal(commit_hash: str) -> Any:
     item = store.get(commit_hash.lower().strip())
     if item is None:
         raise HTTPException(status_code=404, detail="commit_hash not found")
+    # Fail closed unless valid integer release & publication heights satisfy finalized > reveal_after_block
+    if not isinstance(item, dict):
+        raise HTTPException(status_code=425, detail="preimage_release_metadata_missing")
+    rev_after = item.get("reveal_after_block")
+    pub_fin = item.get("published_after_finalized_block")
+    if (
+        isinstance(rev_after, bool)
+        or isinstance(pub_fin, bool)
+        or not isinstance(rev_after, int)
+        or not isinstance(pub_fin, int)
+        or rev_after < 0
+        or pub_fin <= rev_after
+    ):
+        raise HTTPException(
+            status_code=425,
+            detail=f"preimage_locked_until_block:{rev_after}",
+        )
     return item
 
 

@@ -1,24 +1,23 @@
-# CycleTithe — Checkpoint #1 Project Proposal (Track 1: Build a Subnet)
+# CycleTithe — Track 1 Project Proposal (`v0.2.0`, Updated Post Tri-Model Audit)
 
 - **Hackathon:** 2026 Bittensor Global Hackathon (HackQuest) — Track 1 (*Build a Subnet*)
 - **Builder:** Mevlana Yalcin (`@mevlanayalcin`), Solo Independent Developer
-- **Repository:** `https://github.com/mevlanayalcin/cycletithe` (MIT)  
-- **Live HTTPS Explorer & Reveal Verifier:** `https://cycletithe.94-237-97-125.sslip.io` (`/api/testnet`, `/api/reveal/{commit_hash}`, `/api/simulate`)  
-- **Verified CI:** `https://github.com/mevlanayalcin/cycletithe/actions/runs/47565880898` (`completed / success`, deterministic WASM replay + pytest)  
-- **Live Finney Testnet Subnet:** **`NetUID 673`** (5 active UIDs, `register_subnet` `8596581-0007`, `start_call` `8596587-0006`, 3 live `serve_axon` endpoints `8607422/8607425/8607428`, 12 compact 72B `ct1|...` channel commitments, bit-exact dual-validator consensus between `UID 0` and `UID 2` on pinned Drand round `34609506`, adversary `UID 4 = 0.0000`, live Drand timelock `set_weights` `8607497-0008` from independent validator `UID 2`; full JSON proof in `docs/testnet_live_epochs.json` and `docs/TESTNET_STATUS.md`)
-- **Status Summary:** Core engine, Rust/WASM meter, 4 task suites, Fuel & Paid-Cost vs Native benchmark (`paid_cost_pearson=0.9015`, `per_task_sel=4/4`), 10-epoch adversarial simulation, and Bittensor `11.3.8` validator/miner HTTP runtime are tested and `reproducible locally`. Live Finney Testnet **`NetUID 673`** (5 UIDs, dual-validator bit-exact consensus, live Drand timelock weights) and the public HTTPS Verification Console (`https://cycletithe.94-237-97-125.sslip.io`) are `live`. External kernel sponsor bounties remain `planned` for Checkpoint #2 (Dec 13–22) and post-hackathon rollout.
+- **Repository:** `https://github.com/mevlanayalcin/cycletithe` (MIT)
+- **Explorer & Public Reveal Verifier:** `https://cycletithe.94-237-97-125.sslip.io` (`/api/testnet`, `/api/reveal/{commit_hash}`, `/api/correlation`, `/api/simulate`)
+- **Live Finney Testnet Subnet:** **`NetUID 673`** (5 registered UIDs `0..4`, `register_subnet` `8596581-0007`, `start_call` `8596587-0006`; Epochs 1–4 executed with two validator hotkeys `UID 0` & `UID 2` — both `chain_active=true` after Epoch 3 auto-revealed identically at block `8638749` — using separate Subtensor clients and isolated cold WASM caches; Epoch 4 live nonempty run verified pre-announced window, live pre-deadline `HTTP 425`, finalized deadline hash `0xd24b5765...`, strictly `+30.0s` future BLS12-381 Drand round `34735170`, late-commit exclusion via `sub.at(8638769)`, zero re-farming, identical `epoch_manifest_digest` (`30ff51a4...`), bit-exact `u16` `[52296, 65535, 17531]`, and live extrinsics `8638774-0006` & `8638777-0007`; full receipts in [docs/TESTNET_STATUS.md](TESTNET_STATUS.md) and [docs/testnet_live_epochs.json](testnet_live_epochs.json))
+- **Status Summary:** Core incentive engine, Rust→WASM sandbox/meter (`wasmtime==51.0.0`, `rustc 1.100.1`), 5 task suites (including LLM grouped INT4 KV-cache dequantization), Zen 5 vs Fuel correlation benchmark (`fuel_pearson=0.8677`, `paid_cost_pearson=0.8345`, `per_task_sel=5/5`, `15/15` adversaries rejected), 10-epoch deterministic simulation, and Bittensor `11.3.8` validator/miner runtime are tested (`59/59` pytest) and `reproducible locally`. Finney Testnet **`NetUID 673`** multi-epoch receipts and the public HTTPS Verification Console are `live` (single operator host; independent second-operator validator onboarding, container worker deployment on Docker-enabled hosts, and sponsor kernel bounties are `planned` for Checkpoint #2 and Bitstarter rollout).
 
 ---
 
-## 1. Problem Statement & Bittensor Rationale (Suitability & Relevance)
+## 1. Problem Statement & Bittensor Rationale
 
-High-value algorithmic kernels — quantized int8 GEMV/GEMM inner loops, NDJSON metric scanners, Merkle hash verifiers, and compressed columnar codecs — sit on the critical path of AI inference and data systems, yet optimizing them requires discrete combinatorial search that does not fit static gradient training.
+High-value algorithmic kernels — LLM grouped INT4 KV-cache attention loops, quantized INT8 inner products, streaming NDJSON scanners, Merkle batch verifiers, and compressed columnar codecs — sit on the critical path of AI inference and data systems, yet optimizing them requires discrete combinatorial search rather than static gradient training.
 
-Why centralized bounty boards and first-generation optimization subnets fail:
-- **Centralized bounties** cannot sustain continuous adversarial competition or re-run permissionless verification when input distributions evolve.
-- **First-generation optimization subnets** suffered brittle scoring: rewarding multiple UIDs per epoch via top-score normalization and syntactic source-hash diversity allowed a single actor running $N$ UIDs with harmless identifier/comment tweaks to capture `97.6%` in our synthetic SN83-style baseline while delivering zero additional speedup, while stale leaders retained high weights indefinitely after progress stalled.
+Why centralized bounty boards and first-generation optimization subnets fall short:
+- **Centralized bounties** cannot sustain continuous adversarial search or re-run permissionless verification as input distributions shift.
+- **First-generation optimization subnets** rewarded multiple UIDs per epoch with naive raw-source deduplication (`counts[artifact_hash]`). In our synthetic SN83-style baseline, 20 comment-obfuscated clone UIDs plus a post-reveal copier captured **`97.62%` (`20.5 / 21`)** while delivering zero incremental speedup, and stale leaders retained weights once progress stalled.
 
-Bittensor gives CycleTithe two primitives centralized systems lack: (1) continuous stake-weighted decentralized validation with Yuma Consensus accountability, and (2) native `UID 0` weight allocation paired with owner-burn configuration so idle capacity during stagnation stops subsidizing stale miners.
+Bittensor gives CycleTithe stake-weighted decentralized validation with Yuma Consensus accountability plus native `UID 0` weight routing (supporting owner-burn configuration on mainnet) so idle capacity during stagnation stops subsidizing stale miners.
 
 ---
 
@@ -27,58 +26,51 @@ Bittensor gives CycleTithe two primitives centralized systems lack: (1) continuo
 CycleTithe turns algorithmic optimization into a **Telescoping Frontier Optimization Commodity**:
 
 1. **Deterministic Cost Metric (`cycletithe/meter.py`):**
-   Every candidate `src/kernel.rs` (`<= 32 KiB`, static AST/regex gate banning `unsafe`, `extern`, `macro_rules!`, `include*`, `#[path]`, `#[cfg_attr]`, std I/O) compiles offline to `wasm32-wasip1` under `RLIMIT_CPU` and timeout guards and runs inside fresh per-sample `wasmtime.Store` instances (`consume_fuel=True`, `cranelift_nan_canonicalization=True`, `16 MiB` RAM cap, `32 KiB` Data-section cap). A **single fuel budget** spans instantiation, `_initialize`, and `run` (zero post-init fuel refill):
+   Candidates submit only `src/kernel.rs` (`<= 32 KiB` UTF-8), filtered by a comment-stripped static regex gate (`unsafe`, `extern`, `env!`, `option_env!`, `file!`, `include*!`, `mod x;`, `macro_rules!`, `#[global_allocator]`), compiled offline to `wasm32-wasip1` with `--remap-path-prefix` (identical SHA-256 across distinct host paths), `RLIMIT_CPU`/`RLIMIT_AS`/`RLIMIT_FSIZE`, process-group `SIGKILL`, and required container worker isolation on permissionless validators (`Dockerfile.compile-worker`, enforced at live startup unless explicitly opted in for single-operator testnet host), then executed in fresh per-sample `wasmtime.Store` sandboxes (single fuel budget spanning instantiation + `_initialize` + `alloc` + `run`, `16 MiB` RAM cap, `32 KiB` Data / `192 KiB` Code / `64`-page initial-memory caps, ABI signature & pointer-bounds checks):
    $$\text{Cost}(M, x) = F(M, x) + 1024 \cdot P_{\text{peak}}(M, x) + 4096 \cdot G_{\text{grown}}(M, x)$$
-2. **Pre-Commit + Post-Seed Reveal (`cycletithe/scoring.py`, `cycletithe/subnet/chain.py`):**
-   Miners submit `BLAKE2b-256(patch_bytes || "|" || hotkey || "|" || salt)` to Subtensor `set_channel_commitment` mapped per task (`TASK_CHANNELS`), using chain-authenticated `block` and `hotkey -> metagraph uid` mappings (ignoring self-reported block/UID fields). Validators fetch Drand Quicknet beacons (fail-closed in live mode), derive $X_e$, and pull reveals over `/reveal/{commit_hash}`. Missing or late reveals trigger `2`-epoch cooldowns.
-3. **Dual Tail Regression Gate (`delta_floor = 0.02`):**
-   A miner must pass byte-exact SHA-256 parity on every $x_{e,i} \in X_e$ and keep $\min_i \ln(\text{Cost}(A, x_{e,i}) / \text{Cost}(C, x_{e,i})) \ge -0.02$ against **both** canonical reference $R_T$ and standing champion $B_{T,e}$.
-4. **Standing-Champion Re-Metering + Telescoping Frontier (`tick_eps = 0.005`):**
-   Each epoch re-meters standing champion $B_{T,e}$ on that same $X_e$ (eliminating inter-epoch seed jitter), sorts candidates chronologically by `(commit_block, -mean_log_gain, commit_hash)`, and awards marginal gain $\Delta_k = d_k$ whenever $d_k = \bar{g}_k - F_{\text{run}} \ge 0.005$.
-5. **Hotkey-Bound Decay & UID 0 Burn Target (`S_target = 2.0`, `decay = 0.97`):**
-   Credits accrue strictly by **hotkey** (joined against active metagraph hotkeys so UID deregistration or reassignment cannot inherit old credits), decay by `0.97^age`, and route `w_burn = 1 - min(1, sum_S / 2.0)` as **target weight to `UID 0`** (paired with live on-chain owner-burn verification at subnet deployment).
+2. **Pre-Commit + Strictly Post-Deadline BLS12-381 Drand Reveal (`chain.py`, `protocol.py`, `validator.py`):**
+   Miners post 72-byte `ct1|<ch>|<epoch>|<64hex>` channel commitments (`ct2` domain-separated hashing mandatory live) and phase-gate HTTP reveals (`425 Too Early`) until `finalized_block() > commit_deadline_block`. Validators enforce `finalized_block() > deadline_block` before snapshot reads, derive a strictly future Quicknet round via `ceil` (`>= 30.0s` after `Timestamp.Now(deadline_block)`, failing closed if unavailable), verify the beacon's **Quicknet BLS12-381 pairing signature** via `bittensor-drand`, and fetch reveals via SSRF-guarded, proxy-free, hard-deadline `64 KiB`-capped raw streaming HTTP.
+3. **Dual Tail Regression Gate + Pre-Compile Hotkey Cooldown (`scoring.py`, `validator.py`):**
+   Miners must pass byte-exact SHA-256 parity across all $m$ Drand-seeded inputs and maintain $\min_i \ln(\text{Cost}(A, x_{e,i}) / \text{Cost}(C, x_{e,i})) \ge -0.02$ against both canonical reference $R_T$ and standing/intra-epoch champions. Failures and missing reveals trigger a full `2`-epoch **hotkey-keyed** cooldown checked *before* fetch or compilation.
+4. **Champion Archive + Telescoping Frontier (`tick_eps = 0.005`):**
+   Each epoch re-meters up to `K = 8` archived champions on $X_e$ (eliminating inter-epoch seed jitter, broken-champion stalls, and cross-epoch A/B ping-pong farming) and awards marginal gain $\Delta_k = \bar{g}_k - F_{\text{run}} \ge 0.005$ chronologically with `bounty_weight` locked at award time.
+5. **Sealed Atomic Ledger, Exponential Decay & UID 0 Reserve Target (`S_target = 2.0`, `decay = 0.97`):**
+   Full-precision state transitions seal atomically in SQLite *before* `set_weights` broadcast (retries and restarts yield identical `u16` wire vectors; live `dry_run` never mutates state). Shortfall routes to `UID 0` as a reserve target (owner-held sink on testnet; mainnet owner-burn configured at deployment).
 
 ---
 
-## 3. Empirical Validation & Adversarial Proof (`reproducible locally`)
+## 3. Empirical Validation & Live Testnet Evidence
 
-All metrics below are directly measured by `scripts/measure_correlation.py` (AMD EPYC Zen 5 host, 80 median-timed native runs after 10 warmup iterations vs Wasmtime `51.0.0`) and `cycletithe/sim/adversarial_sim.py`:
-
-- **Proxy & Selection Fidelity:** Across 4 tasks x 2 stages (8 variants), fuel log-speedup correlates with Zen 5 native speedup at Pearson `r = 0.9132` (`rho = 0.7381`), and **actual paid cost gain (`mean_log_gain`)** correlates at **Pearson `r = 0.9015`** (`rho = 0.6190`). Most importantly for sponsors, **within-task native selection accuracy is `4 / 4` (`100%`)** — the paid winner matches the faster native binary on every task, with `0` fuel variance across replays.
-- **Adversary Rejection:** `12 / 12` adversarial kernels rejected (`4 wrong -> parity_mismatch`, `4 overfit -> tail_regression`, `4 24 MiB memory_bomb -> wasm_trap`).
-- **Sybil & Stagnation Simulation (SHA-verified deterministic 10-epoch replay):**
-  - CycleTithe max weight captured by a 20-UID obfuscated clone farm + post-reveal copier across Epochs 1–10: **`0.000000` (`0.0%`)** vs **`97.6%` (`0.97619`)** in our synthetic SN83-style per-UID counterfactual.
-  - First-mover split invariance (1 UID vs 20 UIDs within-epoch fixed endpoint): **`0.0`** weight difference.
-  - Stagnation Epochs 6–10: `w_burn` target weight to `UID 0` rises strictly every epoch (`0.4673 -> 0.5284`), reaching **`96.96%` (`0.969591`)** by Epoch 100 without advances.
-
----
-
-## 4. Technical Architecture & Tri-Model Hardening (25% Weight)
-
-- `cycletithe/scoring.py`: Commitments, seed derivation, dual tail gates, chronological telescoping deltas, hotkey-bound decay ledger, SN83 counterfactual (`8/8` tests).
-- `cycletithe/sandbox.py` & `cycletithe/meter.py`: `src/kernel.rs`-only patch gate, static bypass defenses (`include* !`, `#[path]`, `#[cfg_attr]`, `macro_rules!`, braced std imports), timeout/`RLIMIT_CPU` guards, canonicalized cache hashing, single-budget Wasmtime fuel + memory metering (`4/4` tests).
-- `cycletithe/subnet/{protocol,chain,validator,miner}.py`: `bittensor==11.3.8` Subtensor client (`set_channel_commitment` multi-channel mapping, `channel_commitment`/`commitments` reads, chain-authenticated `block`/`hotkey` override, `commit_weights`/`set_weights`, fail-closed Drand), SQLite restart hydration (`history_advances`, `champions`, `cooldowns`, duplicate-commit filter), FastAPI HTTP reveal endpoints (`2/2` tests).
-- `web/app.py` & `web/index.html`: Verification explorer & live counterfactual `/api/simulate` runner clearly badged `SIMULATION — NO CHAIN TRANSACTION` (`2/2` tests).
-- **Tri-Model Red-Team Audit Summary:** Reviewed prior to Checkpoint #1 by **Gemini 4 Neon**, **Claude Fable 5.2**, and **GPT-6.2 Astra**. Their findings led directly to fixing live `bittensor==11.3.8` commitment key/channel bugs, closing UID reassignment credit inheritance, adding standing-champion dual tail regression checks, removing Wasmtime post-init fuel refills, persisting validator state across restarts, catching `TimeoutExpired`, and calibrating all spec equations to exact implemented constants.
+- **Proxy & Selection Fidelity (`scripts/measure_correlation.py`, 5 tasks × 2 stages = 10 variants vs AMD EPYC Zen 5 native):**
+  - `int4_kv_cache_dequant` (`honest_v2`, algebraic zero-point hoisting + deinterleaved query lanes): `6.13x` Wasmtime fuel, **`25.59x` native Zen 5** vs reference kernel.
+  - `json_ndjson_scan` (`honest_v2`): `16.75x` fuel, **`28.04x` native Zen 5** vs reference kernel.
+  - Aggregate correlation: Fuel Pearson **`r = 0.8677`** (`rho = 0.8545`), Paid full-cost Pearson **`r = 0.8345`** (`rho = 0.7697`), **within-task native selection accuracy `5 / 5` (`100%`)**, `0` fuel variance across replays (`wasmtime 51.0.0`, `rustc 1.100.1`).
+  - Adversarial gates: **`15 / 15` adversarial kernels rejected** (`5` parity mismatch, `5` tail regression, `5` 24 MiB memory-bomb traps).
+- **10-Epoch Deterministic Simulation (`web/data/epoch_receipts.json`, CI SHA-verified):**
+  - 20 real comment-obfuscated Sybil clones + copier earn **`0.0000`** under CycleTithe vs **`97.62%` (`20.5/21`)** in the synthetic SN83 comparator.
+  - Stagnation Epochs 6–10 raise `UID 0` reserve target strictly each epoch, reaching **`96.67%`** by Epoch 100 without advances.
+- **Live Finney Testnet `NetUID 673` Multi-Epoch Results (Epochs 1–4):**
+  - Epochs 1–3 converged identically on-chain across `UID 0` and `UID 2` (Epoch 3 auto-revealed at block `8638749` as `{0: 0.367362, 1: 0.499120, 3: 0.133518}`, flipping both validators to `chain_active = true`); live emissions accrued to `UID 1` (`6,155.24 α₆₇₃`), `UID 3` (`502.80 α₆₇₃`), and `UID 2` (`105.02 α₆₇₃`), while adversary `UID 4` remained at **`0.000 α₆₇₃` (`0` emission, `0` incentive, `0` dividends)**.
+  - Epoch 4 (`8638774-0006` & `8638777-0007`) exercised the full hardened commit-reveal path live on Channel 4 (`int4_kv_cache_dequant`): pre-announced window (`8638755..8638769`), live pre-deadline `HTTP 425 Too Early` lock (`finalized=8638764`), finalized deadline hash (`0xd24b5765...`), strictly `+30.0s` future BLS12-381 Quicknet round `34735170`, block-pinned `sub.at(8638769)` exclusion of late adversary commit (`block 8638771`), zero re-farming on re-submitted honest kernels, identical `epoch_manifest_digest` (`30ff51a4...`), bit-exact `bittensor 11.3.8` `u16` wire weights `[52296, 65535, 17531]`, and monotonic stagnation rise `0.367362 -> 0.386341`.
 
 ---
 
-## 5. Market Relevance & Go-to-Market (15% + 10% Weight)
+## 4. Tri-Model Pre-Submission Audit & Remediation
 
-**Delivered output:** Clean, zero-unsafe `src/kernel.rs` Rust modules verified for byte-exact output parity on $m$ Drand-seeded inputs against the sponsor's reference kernel, alongside reproducible fuel, memory, and held-out native runtime receipts.
+Prior to final submission, the full codebase underwent multi-round independent code & protocol audits by **Claude Fable 5.2** (Amazon Bedrock `global.anthropic.claude-fable-5-2`), **GPT-6.2 Astra** (Amazon Bedrock `global.openai.gpt-6.2-astra`), and **Gemini 4 Neon**. Every P0 and P1 finding was fixed and verified with automated regression tests (`59/59` pytest; live Finney Epoch 4 verified the commit-reveal, BLS12-381 future Drand, `sub.at(deadline)`, zero-refarming, and `u16` wire pipeline prior to the final post-Epoch-4 durable `ready` staging, joint paired decision, structured Cargo JSON + canary compile-bomb liveness, and 28-digit decimal arithmetic hardening, which are covered by end-to-end automated regressions and scheduled for the next live epoch):
+- Strictly post-deadline Quicknet Drand rounds (`ceil` >= `30.0s` after finalized `Timestamp.Now(deadline_block)`) + real `bittensor-drand` BLS12-381 cryptographic verification + unconditional round enforcement + fail-closed timestamps;
+- Lifetime-safe comment-stripped static filter (closing `'r"\"/*"` and nested `use std::{...}`) + `env!`/`option_env!`/`file!`/`mod x;` ban + `--remap-path-prefix` deterministic two-directory builds + process-group `SIGKILL` + pinned `wasmtime==51.0.0` + `startup_ref_fuel_vector` + `unsafe extern "C" fn run` + `CYCLETITHE_BUILD_WRAPPER` contract (`Dockerfile.compile-worker` shipped as blueprint);
+- Write-once `BEGIN IMMEDIATE` persist-before-submit SQLite epochs isolated by `(network, netuid, execution_mode, validator_hotkey)`, non-destructive live `dry_run`, full-precision persistence, locked award-time `bounty_weight`, frozen migrated rows, exact Epoch 1→2 reconciliation (`S_2 = 1.304407624 -> 0.347796`), and bit-exact `bittensor==11.3.8` `u16` encoding;
+- Persistent `K = 8` anti-ping-pong champion archive + permanent `paid_binaries` table + broken-champion recovery;
+- Block-pinned `sub.at(deadline_block)` metagraph/channel reads + malformed record isolation + mandatory live `ct2` commitments + live-verified `HTTP 425` reveal gate + SSRF/raw-byte-capped/identity-encoded reveal fetching + pre-compile full 2-epoch hotkey cooldowns;
+- Honest separation of testnet archive vs live RPC, single-operator two-key topology, and UID 0 owner-held reserve sink vs mainnet burning.
 
-**Target early adopters & Honest Pilot Ledger:**
+---
 
-| Pipeline / Milestone | Status | Evidence / Next Action |
+## 5. Market Relevance, Honest Pilot Ledger & Roadmap
+
+| Milestone | Status | Evidence / Next Action |
 |---|---|---|
-| 4 reference kernel tasks (`int8_quant_dot`, `json_ndjson_scan`, `merkle_blake3_batch`, `rle_delta_codec`) | `reproducible locally` | Open Rust crates inside `tasks/` with full WASM + Zen 5 benchmark receipts |
-| Dedicated Testnet NetUID (`673`) 5-UID deployment, dual-validator consensus & Drand `set_weights` | `live` | 5 live UIDs (`0..4`), 3 `serve_axon` endpoints, 12x 72B commits, bit-exact `UID 0` vs `UID 2` consensus (`8607497-0008`), live HTTPS dashboard `https://cycletithe.94-237-97-125.sslip.io` |
-| External kernel maintainers (frozen holdout corpus + maintainer merge criteria) | `planned` | Zero fabricated customers or paid pilots claimed; outreach starts after Checkpoint #2 Testnet receipts go live |
-
----
-
-## 6. Scalability & Economic Sustainability (10% Weight)
-
-- **Warm-template & canonical cache:** Canonicalized source+toolchain hashing (`canonicalize_kernel`) neutralizes Sybil comment-permutation build misses (`O(unique AST)` compilations rather than `O(UIDs)`), while isolated Wasmtime runs execute in milliseconds per sample.
-- **No stagnant emission bleeding:** Exponential `0.97^age` decay + `S_target = 2.0` returns unallocated weights to UID 0 rather than entrenching stale miners.
-- **Future hardening (Checkpoint #2 / Final):** Ephemeral rootless build containers per compile worker, holdout-seeded evaluation corpus for sponsors, and safe template-level SIMD intrinsics wrappers so miners can unlock explicit `wasm32` / C-ABI SIMD without lifting the `unsafe` ban in `src/kernel.rs`.
+| 5 reference & LLM inference Rust→WASM tasks (`int4_kv_cache_dequant`, `int8_quant_dot`, `json_ndjson_scan`, `merkle_blake3_batch`, `rle_delta_codec`) | `reproducible locally` | Open Rust crates in `tasks/` with reproducible WASM + Zen 5 benchmark receipts |
+| Finney Testnet `NetUID 673` multi-epoch deployment (Epochs 1–4) & Explorer MVP | `live (single operator host)` | Live extrinsics in [docs/TESTNET_STATUS.md](TESTNET_STATUS.md); explorer at `https://cycletithe.94-237-97-125.sslip.io` |
+| External second-operator validator host & sponsor-funded held-out kernel bounties | `planned` | Zero fabricated customers or paid pilots claimed; outreach & multi-operator testnet onboarding targeted for Checkpoint #2 (Dec 13–22) and Bitstarter incubation |

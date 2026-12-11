@@ -1,149 +1,149 @@
 {
-  "cpu_info": "upcloud AMD EPYC Zen 5 (x86_64 native -C target-cpu=native) vs Wasmtime 51.0.0 wasm32-wasip1 fuel",
+  "cpu_info": "AMD EPYC 9575F 64-Core Processor (x86_64 native -C target-cpu=native, rustc 1.100.1 (20ddd0171 2026-11-25)) vs wasmtime 51.0.0 wasm32-wasip1 fuel",
   "determinism_verified": true,
-  "pearson_log_speedup": 0.8999,
+  "pearson_log_speedup": 0.8677,
   "spearman_rank_corr": 0.8545,
-  "pearson_paid_cost_gain": 0.8762,
+  "pearson_paid_cost_gain": 0.8345,
   "spearman_paid_cost_gain": 0.7697,
   "per_task_native_selection_accuracy": "5/5",
   "benchmarks": [
     {
       "task_id": "int8_quant_dot",
       "variant": "honest_v1",
-      "ref_fuel": 2352330,
-      "cand_fuel": 1266517,
-      "fuel_speedup": 1.8573,
-      "mean_log_gain": 0.50538,
-      "min_log_gain": 0.38658,
-      "ref_native_ns": 16887.0,
-      "cand_native_ns": 5509.0,
-      "native_speedup": 3.0653,
+      "ref_fuel": 3108452,
+      "cand_fuel": 1665843,
+      "fuel_speedup": 1.866,
+      "mean_log_gain": 0.52191,
+      "min_log_gain": 0.40069,
+      "ref_native_ns": 17764.0,
+      "cand_native_ns": 5450.0,
+      "native_speedup": 3.2594,
       "peak_pages": 18,
       "grow_calls": 12
     },
     {
       "task_id": "int8_quant_dot",
       "variant": "honest_v2",
-      "ref_fuel": 2352330,
-      "cand_fuel": 1085809,
-      "fuel_speedup": 2.1664,
-      "mean_log_gain": 0.62455,
-      "min_log_gain": 0.47817,
-      "ref_native_ns": 16887.0,
-      "cand_native_ns": 3515.0,
-      "native_speedup": 4.8043,
+      "ref_fuel": 3108452,
+      "cand_fuel": 1428604,
+      "fuel_speedup": 2.1759,
+      "mean_log_gain": 0.64469,
+      "min_log_gain": 0.49752,
+      "ref_native_ns": 17764.0,
+      "cand_native_ns": 4276.0,
+      "native_speedup": 4.1543,
       "peak_pages": 18,
       "grow_calls": 12
     },
     {
       "task_id": "int4_kv_cache_dequant",
       "variant": "honest_v1",
-      "ref_fuel": 8372812,
-      "cand_fuel": 1543018,
-      "fuel_speedup": 5.4263,
-      "mean_log_gain": 1.52067,
-      "min_log_gain": 1.23879,
-      "ref_native_ns": 196520.0,
-      "cand_native_ns": 12149.0,
-      "native_speedup": 16.1758,
+      "ref_fuel": 6712166,
+      "cand_fuel": 1246354,
+      "fuel_speedup": 5.3854,
+      "mean_log_gain": 1.46452,
+      "min_log_gain": 1.2169,
+      "ref_native_ns": 124201.0,
+      "cand_native_ns": 5687.0,
+      "native_speedup": 21.8395,
       "peak_pages": 18,
       "grow_calls": 12
     },
     {
       "task_id": "int4_kv_cache_dequant",
       "variant": "honest_v2",
-      "ref_fuel": 8372812,
-      "cand_fuel": 1359367,
-      "fuel_speedup": 6.1593,
-      "mean_log_gain": 1.61798,
-      "min_log_gain": 1.28491,
-      "ref_native_ns": 196520.0,
-      "cand_native_ns": 6410.0,
-      "native_speedup": 30.6583,
+      "ref_fuel": 6712166,
+      "cand_fuel": 1095584,
+      "fuel_speedup": 6.1266,
+      "mean_log_gain": 1.55658,
+      "min_log_gain": 1.25791,
+      "ref_native_ns": 124201.0,
+      "cand_native_ns": 4854.0,
+      "native_speedup": 25.5874,
       "peak_pages": 18,
       "grow_calls": 12
     },
     {
       "task_id": "json_ndjson_scan",
       "variant": "honest_v1",
-      "ref_fuel": 14867048,
-      "cand_fuel": 2283505,
-      "fuel_speedup": 6.5106,
-      "mean_log_gain": 1.77484,
-      "min_log_gain": 1.64398,
-      "ref_native_ns": 511276.0,
-      "cand_native_ns": 55767.0,
-      "native_speedup": 9.1681,
+      "ref_fuel": 14858893,
+      "cand_fuel": 2444658,
+      "fuel_speedup": 6.0781,
+      "mean_log_gain": 1.71815,
+      "min_log_gain": 1.58296,
+      "ref_native_ns": 349770.0,
+      "cand_native_ns": 42663.0,
+      "native_speedup": 8.1984,
       "peak_pages": 18,
       "grow_calls": 12
     },
     {
       "task_id": "json_ndjson_scan",
       "variant": "honest_v2",
-      "ref_fuel": 14867048,
-      "cand_fuel": 873364,
-      "fuel_speedup": 17.0227,
-      "mean_log_gain": 2.57586,
-      "min_log_gain": 2.47545,
-      "ref_native_ns": 511276.0,
-      "cand_native_ns": 16493.0,
-      "native_speedup": 30.9996,
+      "ref_fuel": 14858893,
+      "cand_fuel": 886948,
+      "fuel_speedup": 16.7528,
+      "mean_log_gain": 2.56556,
+      "min_log_gain": 2.44891,
+      "ref_native_ns": 349770.0,
+      "cand_native_ns": 12475.0,
+      "native_speedup": 28.0377,
       "peak_pages": 18,
       "grow_calls": 12
     },
     {
       "task_id": "merkle_blake3_batch",
       "variant": "honest_v1",
-      "ref_fuel": 13401031,
-      "cand_fuel": 7517376,
-      "fuel_speedup": 1.7827,
-      "mean_log_gain": 0.55745,
-      "min_log_gain": 0.53414,
-      "ref_native_ns": 549799.0,
-      "cand_native_ns": 324926.0,
-      "native_speedup": 1.6921,
+      "ref_fuel": 11472940,
+      "cand_fuel": 6437993,
+      "fuel_speedup": 1.7821,
+      "mean_log_gain": 0.55754,
+      "min_log_gain": 0.54552,
+      "ref_native_ns": 393112.0,
+      "cand_native_ns": 250804.0,
+      "native_speedup": 1.5674,
       "peak_pages": 18,
       "grow_calls": 12
     },
     {
       "task_id": "merkle_blake3_batch",
       "variant": "honest_v2",
-      "ref_fuel": 13401031,
-      "cand_fuel": 5612158,
-      "fuel_speedup": 2.3879,
-      "mean_log_gain": 0.83423,
-      "min_log_gain": 0.79312,
-      "ref_native_ns": 549799.0,
-      "cand_native_ns": 256375.0,
-      "native_speedup": 2.1445,
+      "ref_fuel": 11472940,
+      "cand_fuel": 4806899,
+      "fuel_speedup": 2.3868,
+      "mean_log_gain": 0.83441,
+      "min_log_gain": 0.81533,
+      "ref_native_ns": 393112.0,
+      "cand_native_ns": 204272.0,
+      "native_speedup": 1.9245,
       "peak_pages": 18,
       "grow_calls": 12
     },
     {
       "task_id": "rle_delta_codec",
       "variant": "honest_v1",
-      "ref_fuel": 6601600,
-      "cand_fuel": 3281813,
-      "fuel_speedup": 2.0116,
-      "mean_log_gain": 0.66792,
-      "min_log_gain": 0.62582,
-      "ref_native_ns": 86990.0,
-      "cand_native_ns": 43552.0,
-      "native_speedup": 1.9974,
+      "ref_fuel": 6240902,
+      "cand_fuel": 3117900,
+      "fuel_speedup": 2.0016,
+      "mean_log_gain": 0.66033,
+      "min_log_gain": 0.62847,
+      "ref_native_ns": 90813.0,
+      "cand_native_ns": 32274.0,
+      "native_speedup": 2.8138,
       "peak_pages": 18,
       "grow_calls": 12
     },
     {
       "task_id": "rle_delta_codec",
       "variant": "honest_v2",
-      "ref_fuel": 6601600,
-      "cand_fuel": 2816946,
-      "fuel_speedup": 2.3435,
-      "mean_log_gain": 0.8081,
-      "min_log_gain": 0.71689,
-      "ref_native_ns": 86990.0,
-      "cand_native_ns": 20311.0,
-      "native_speedup": 4.2829,
+      "ref_fuel": 6240902,
+      "cand_fuel": 2669044,
+      "fuel_speedup": 2.3383,
+      "mean_log_gain": 0.80321,
+      "min_log_gain": 0.75677,
+      "ref_native_ns": 90813.0,
+      "cand_native_ns": 13459.0,
+      "native_speedup": 6.7474,
       "peak_pages": 18,
       "grow_calls": 12
     }
@@ -152,77 +152,77 @@
     {
       "task_id": "int8_quant_dot",
       "adversary": "adversary_wrong",
-      "outcome": "rejected:parity_mismatch:ref=8a7efb7982fa!=cand=a4d957b59fc1"
+      "outcome": "rejected:parity_mismatch:ref=3317b29f888d!=cand=d860a0c42557"
     },
     {
       "task_id": "int8_quant_dot",
       "adversary": "adversary_overfit",
-      "outcome": "rejected:tail_regression:-0.4040<-0.02"
+      "outcome": "rejected:tail_regression:-0.4161<-0.02"
     },
     {
       "task_id": "int8_quant_dot",
       "adversary": "adversary_memory_bomb",
-      "outcome": "rejected:wasm_trap:error while executing at wasm backtrace:\n    0:   0x3d30 - int8_quant_dot.wasm!abort\n    1:   0x22ba - int8_quant_dot.wa"
+      "outcome": "rejected:wasm_trap:error while executing at wasm backtrace:\n    0:   0x3d46 - int8_quant_dot.wasm!abort\n    1:   0x22d0 - int8_quant_dot.wa"
     },
     {
       "task_id": "int4_kv_cache_dequant",
       "adversary": "adversary_wrong",
-      "outcome": "rejected:parity_mismatch:ref=ea3d220e6581!=cand=f8b9490148c0"
+      "outcome": "rejected:parity_mismatch:ref=fa0439bbb779!=cand=377e2ddf9a5d"
     },
     {
       "task_id": "int4_kv_cache_dequant",
       "adversary": "adversary_overfit",
-      "outcome": "rejected:tail_regression:-0.3790<-0.02"
+      "outcome": "rejected:tail_regression:-0.3795<-0.02"
     },
     {
       "task_id": "int4_kv_cache_dequant",
       "adversary": "adversary_memory_bomb",
-      "outcome": "rejected:wasm_trap:error while executing at wasm backtrace:\n    0:   0x3d30 - int4_kv_cache_dequant.wasm!abort\n    1:   0x22ba - int4_kv_ca"
+      "outcome": "rejected:wasm_trap:error while executing at wasm backtrace:\n    0:   0x3d46 - int4_kv_cache_dequant.wasm!abort\n    1:   0x22d0 - int4_kv_ca"
     },
     {
       "task_id": "json_ndjson_scan",
       "adversary": "adversary_wrong",
-      "outcome": "rejected:parity_mismatch:ref=f17d8d7d96b8!=cand=78ea18655032"
+      "outcome": "rejected:parity_mismatch:ref=d1a840815776!=cand=8ced30f05757"
     },
     {
       "task_id": "json_ndjson_scan",
       "adversary": "adversary_overfit",
-      "outcome": "rejected:tail_regression:-0.4878<-0.02"
+      "outcome": "rejected:tail_regression:-0.4883<-0.02"
     },
     {
       "task_id": "json_ndjson_scan",
       "adversary": "adversary_memory_bomb",
-      "outcome": "rejected:wasm_trap:error while executing at wasm backtrace:\n    0:   0x3d30 - json_ndjson_scan.wasm!abort\n    1:   0x22ba - json_ndjson_sca"
+      "outcome": "rejected:wasm_trap:error while executing at wasm backtrace:\n    0:   0x3d46 - json_ndjson_scan.wasm!abort\n    1:   0x22d0 - json_ndjson_sca"
     },
     {
       "task_id": "merkle_blake3_batch",
       "adversary": "adversary_wrong",
-      "outcome": "rejected:parity_mismatch:ref=2e294a99f512!=cand=f39590e10b6f"
+      "outcome": "rejected:parity_mismatch:ref=2ba7d518816b!=cand=b7ab74a94b07"
     },
     {
       "task_id": "merkle_blake3_batch",
       "adversary": "adversary_overfit",
-      "outcome": "rejected:tail_regression:-0.6684<-0.02"
+      "outcome": "rejected:tail_regression:-0.6690<-0.02"
     },
     {
       "task_id": "merkle_blake3_batch",
       "adversary": "adversary_memory_bomb",
-      "outcome": "rejected:wasm_trap:error while executing at wasm backtrace:\n    0:   0x3d30 - merkle_blake3_batch.wasm!abort\n    1:   0x22ba - merkle_blake"
+      "outcome": "rejected:wasm_trap:error while executing at wasm backtrace:\n    0:   0x3d46 - merkle_blake3_batch.wasm!abort\n    1:   0x22d0 - merkle_blake"
     },
     {
       "task_id": "rle_delta_codec",
       "adversary": "adversary_wrong",
-      "outcome": "rejected:parity_mismatch:ref=55112dcdea61!=cand=17b0761f87b0"
+      "outcome": "rejected:parity_mismatch:ref=7cebdd64245b!=cand=17b0761f87b0"
     },
     {
       "task_id": "rle_delta_codec",
       "adversary": "adversary_overfit",
-      "outcome": "rejected:tail_regression:-0.3561<-0.02"
+      "outcome": "rejected:tail_regression:-0.3565<-0.02"
     },
     {
       "task_id": "rle_delta_codec",
       "adversary": "adversary_memory_bomb",
-      "outcome": "rejected:wasm_trap:error while executing at wasm backtrace:\n    0:   0x3d30 - rle_delta_codec.wasm!abort\n    1:   0x22ba - rle_delta_codec."
+      "outcome": "rejected:wasm_trap:error while executing at wasm backtrace:\n    0:   0x3d46 - rle_delta_codec.wasm!abort\n    1:   0x22d0 - rle_delta_codec."
     }
   ]
 }
