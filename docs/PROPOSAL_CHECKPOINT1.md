@@ -59,7 +59,9 @@ CycleTithe turns algorithmic optimization into a **Telescoping Frontier Optimiza
 
 Run `python -m scripts.verify_epoch4` after installing the package. The [fixed Epoch 4 receipt](evidence/finney_673_epoch4.json) records two on-time evaluations, no new frontier credit, and one late commitment. The script verifies the Quicknet signature and checks the recorded validator outputs against the pinned SDK. It does not contact a chain node.
 
-The current candidate includes changes made after Epoch 4. Local tests exercise interrupted settlement, forged JSON decisions, receipt tampering and the withdrawal of future credit on a demonstrated champion failure. The archived testnet run predates these changes.
+The current candidate includes changes made after Epoch 4. Local tests exercise interrupted settlement, forged JSON decisions, receipt tampering and the withdrawal of future credit on a demonstrated champion failure. The archived testnet run predates these changes. Credits awarded in Finney Epochs 1–4 have no recorded binary binding and cannot be withdrawn by this rule.
+
+### Protocol features and test coverage beyond the offline archive verifier
 
 - Strictly post-deadline Quicknet Drand rounds (`ceil` >= `30.0s` after finalized `Timestamp.Now(deadline_block)`) + real `bittensor-drand` BLS12-381 cryptographic verification + unconditional round enforcement + fail-closed timestamps;
 - Lifetime-safe comment-stripped static filter (closing `'r"\"/*"` and nested `use std::{...}`) + `env!`/`option_env!`/`file!`/`mod x;` ban + `--remap-path-prefix` deterministic two-directory builds + process-group `SIGKILL` + pinned `wasmtime==51.0.0` + `startup_ref_fuel_vector` + `unsafe extern "C" fn run` + `CYCLETITHE_BUILD_WRAPPER` contract (`Dockerfile.compile-worker` shipped as blueprint);

@@ -22,7 +22,7 @@ from urllib.parse import urlparse
 
 import httpx
 
-from cycletithe.meter import DeterministicWasmMeter, verify_reference_startup
+from cycletithe.meter import DeterministicWasmMeter, GuestFailure, MeterInfraError, verify_reference_startup
 from cycletithe.sandbox import SandboxBuildError, SandboxInfraError, SandboxSecurityError, compile_kernel_to_wasm
 from cycletithe.scoring import (
     FrontierAdvance,
@@ -3903,6 +3903,7 @@ class CycleTitheValidator:
         pre_rejections: list[dict[str, Any]] = []
         terminal_seen_this_epoch: dict[str, tuple[str, str, str]] = {}
 
+        credited = {(a.task_id, a.wasm_sha256) for a in work_history if a.wasm_sha256}
         revoked: set[tuple[str, str]] = set()
         # Phase 2 & 4a: Generate Drand-seeded inputs, evaluate reference once, and re-meter champion archive
         for tid, tspec in self.tasks.items():
@@ -3927,11 +3928,13 @@ class CycleTitheValidator:
                     contract=tspec.contract,
                     ref_stats=ref_stats_by_task[tid],
                 )
-                if sha in work_paid_binaries[tid] and not ch_ok and str(ch_err).startswith((
-                    "parity_mismatch:", "wasm_trap:", "memory_trap:", "fuel_cap_exceeded",
-                    "invalid_output_length:", "invalid_output_bounds:", "invalid_alloc_",
-                )):
-                    revoked.add((tid, sha))
+                if not ch_ok or ch_err is not None:
+                    if not isinstance(ch_err, GuestFailure):
+                        raise MeterInfraError("inconclusive_champion_recheck")
+                    # Legacy archive membership alone is not proof of credit.
+                    if sha in work_paid_binaries[tid] and (tid, sha) in credited:
+                        revoked.add((tid, sha))
+                    continue
                 if ch_ok and ch_err is None:
                     valid_archive.append((sha, ch_wasm))
                     _, ch_mg, _, _ = compute_log_gain(ch_rc, ch_cc, delta_floor=self.delta_floor)

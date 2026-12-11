@@ -26,6 +26,18 @@ class MeterError(RuntimeError):
     """Raised when a WASM module violates determinism, size, import, or runtime caps."""
 
 
+class MeterInfraError(RuntimeError):
+    """No verdict on the guest. Propagate out of evaluation and abort the epoch."""
+
+
+class GuestExecutionError(MeterError):
+    """A deterministic violation reported by the guest ABI or a typed trap."""
+
+
+class GuestFailure(str):
+    """String-compatible evidence of a guest failure, never inferred from diagnostics."""
+
+
 @dataclass(frozen=True)
 class WasmRunStats:
     """Single deterministic execution measurement for one input sample."""
@@ -135,16 +147,16 @@ def _make_stubbed_linker(engine: wasmtime.Engine) -> wasmtime.Linker:
         return 8  # EBADF
 
     def proc_exit(caller: wasmtime.Caller, code: int) -> None:
-        raise MeterError(f"guest_proc_exit:{code}")
+        raise GuestExecutionError(f"guest_proc_exit:{code}")
 
     linker.define_func("wasi_snapshot_preview1", "environ_sizes_get", wasmtime.FuncType([i32, i32], [i32]), env_sizes_get, access_caller=True)
     linker.define_func("wasi_snapshot_preview1", "environ_get", wasmtime.FuncType([i32, i32], [i32]), env_get, access_caller=True)
     linker.define_func("wasi_snapshot_preview1", "fd_write", wasmtime.FuncType([i32, i32, i32, i32], [i32]), fd_write, access_caller=True)
     def clock_time_get(caller: wasmtime.Caller, clock_id: int, precision: int, time_ptr: int) -> int:
-        raise MeterError("non_deterministic_wasi_call:clock_time_get")
+        raise GuestExecutionError("non_deterministic_wasi_call:clock_time_get")
 
     def random_get(caller: wasmtime.Caller, buf_ptr: int, buf_len: int) -> int:
-        raise MeterError("non_deterministic_wasi_call:random_get")
+        raise GuestExecutionError("non_deterministic_wasi_call:random_get")
 
     linker.define_func("wasi_snapshot_preview1", "proc_exit", wasmtime.FuncType([i32], []), proc_exit, access_caller=True)
     linker.define_func("wasi_snapshot_preview1", "clock_time_get", wasmtime.FuncType([i32, i64, i32], [i32]), clock_time_get, access_caller=True)
@@ -173,7 +185,7 @@ class DeterministicWasmMeter:
         try:
             mod = wasmtime.Module(self.engine, wasm_bytes)
         except Exception as exc:
-            raise MeterError(f"wasm_compile_error:{exc}") from exc
+            raise MeterInfraError("wasm_module_compilation_failed") from exc
 
         seen_imports = {(imp.module, imp.name) for imp in mod.imports}
         disallowed = seen_imports - ALLOWED_WASI_IMPORTS
@@ -226,12 +238,12 @@ class DeterministicWasmMeter:
             mem_len = int(mem.data_len(store))
             if len(input_bytes) > 0:
                 if in_ptr <= 0 or in_ptr + len(input_bytes) > mem_len:
-                    raise MeterError(f"invalid_alloc_input_range:{in_ptr}+{len(input_bytes)}>{mem_len}")
+                    raise GuestExecutionError(f"invalid_alloc_input_range:{in_ptr}+{len(input_bytes)}>{mem_len}")
                 mem.write(store, input_bytes, in_ptr)
             out_ptr = int(alloc_fn(store, out_cap))
             mem_len = int(mem.data_len(store))
             if out_cap > 0 and (out_ptr <= 0 or out_ptr + out_cap > mem_len):
-                raise MeterError(f"invalid_alloc_output_range:{out_ptr}+{out_cap}>{mem_len}")
+                raise GuestExecutionError(f"invalid_alloc_output_range:{out_ptr}+{out_cap}>{mem_len}")
 
             written = int(run_fn(store, in_ptr, len(input_bytes), out_ptr, out_cap))
             fuel_left = store.get_fuel()
@@ -239,31 +251,29 @@ class DeterministicWasmMeter:
         except MeterError:
             raise
         except wasmtime.Trap as exc:
-            tcode = getattr(exc, "trap_code", None)
-            if tcode == wasmtime.TrapCode.OUT_OF_FUEL:
-                raise MeterError("fuel_cap_exceeded") from exc
-            if tcode in (
-                wasmtime.TrapCode.MEMORY_OUT_OF_BOUNDS,
-                wasmtime.TrapCode.STACK_OVERFLOW,
+            code = exc.trap_code
+            if code == wasmtime.TrapCode.OUT_OF_FUEL:
+                raise GuestExecutionError("fuel_cap_exceeded") from exc
+            if code == wasmtime.TrapCode.MEMORY_OUT_OF_BOUNDS:
+                raise GuestExecutionError("memory_trap:out_of_bounds") from exc
+            if code in (
+                wasmtime.TrapCode.UNREACHABLE, wasmtime.TrapCode.INTEGER_OVERFLOW,
+                wasmtime.TrapCode.INTEGER_DIVISION_BY_ZERO, wasmtime.TrapCode.BAD_CONVERSION_TO_INTEGER,
+                wasmtime.TrapCode.TABLE_OUT_OF_BOUNDS, wasmtime.TrapCode.INDIRECT_CALL_TO_NULL,
+                wasmtime.TrapCode.BAD_SIGNATURE,
             ):
-                raise MeterError(f"memory_trap:{tcode}") from exc
-            msg = str(exc)
-            if "fuel" in msg.lower():
-                raise MeterError("fuel_cap_exceeded") from exc
-            raise MeterError(f"wasm_trap:{msg[:120]}") from exc
+                raise GuestExecutionError(f"wasm_trap:{code.name}") from exc
+            # Interrupts, host stack exhaustion and unknown trap codes are
+            # inconclusive. Never classify them using the text of an exception.
+            raise MeterInfraError("unclassified_wasmtime_trap") from exc
         except Exception as exc:
-            msg = str(exc)
-            if "fuel" in msg.lower():
-                raise MeterError("fuel_cap_exceeded") from exc
-            if "memory" in msg.lower() or "out of bounds" in msg.lower():
-                raise MeterError(f"memory_trap:{msg[:80]}") from exc
-            raise MeterError(f"wasm_trap:{msg[:120]}") from exc
+            raise MeterInfraError("wasmtime_execution_failed") from exc
 
         if written < 0 or written > out_cap:
-            raise MeterError(f"invalid_output_length:{written}")
+            raise GuestExecutionError(f"invalid_output_length:{written}")
         mem_len_post = int(mem.data_len(store))
         if out_ptr + written > mem_len_post:
-            raise MeterError(f"invalid_output_bounds:{out_ptr}+{written}>{mem_len_post}")
+            raise GuestExecutionError(f"invalid_output_bounds:{out_ptr}+{written}>{mem_len_post}")
 
         raw_out = mem.read(store, out_ptr, out_ptr + written)
         out_bytes = bytes(raw_out)
@@ -370,8 +380,10 @@ class DeterministicWasmMeter:
                     alpha_memory_page=alpha,
                     beta_memory_grow=beta,
                 )
+            except GuestExecutionError as exc:
+                return False, ref_costs, cand_costs, ref_fuels, cand_fuels, max_peak_pages, total_grows, GuestFailure(str(exc))
             except MeterError as exc:
-                return False, ref_costs, cand_costs, ref_fuels, cand_fuels, max_peak_pages, total_grows, str(exc)
+                raise MeterInfraError("inconclusive_sample") from exc
 
             if c_stat.output_sha256 != r_stat.output_sha256:
                 return (
@@ -382,7 +394,7 @@ class DeterministicWasmMeter:
                     cand_fuels,
                     max_peak_pages,
                     total_grows,
-                    f"parity_mismatch:ref={r_stat.output_sha256[:12]}!=cand={c_stat.output_sha256[:12]}",
+                    GuestFailure(f"parity_mismatch:ref={r_stat.output_sha256[:12]}!=cand={c_stat.output_sha256[:12]}"),
                 )
 
             ref_costs.append(r_stat.cost)

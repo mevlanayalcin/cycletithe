@@ -4996,6 +4996,26 @@ def test_r26_partial_stage_recovery_int64_residual_empty_tip_single_read_mirror_
     vv.stage_prepared_epoch = orig_v_stage  # type: ignore[method-assign]
     rc_o["forbid"] = True
     rc_v["forbid"] = True
+    # Crash after the joint SQLite COMMIT but before the decision mirror.
+    # Both records must agree. Retry must reuse them without a second vote.
+    import sqlite3
+    import cycletithe.subnet.validator as validator_module
+    with monkeypatch.context() as mp:
+        mp.setattr(validator_module, "_atomic_write_json", crash_before_mirror)
+        with pytest.raises(OSError, match="mirror_unavailable"):
+            execute_dual_validator_consensus_round(
+                vo, vv, epoch=1, commit_start_block=200, deadline_block=220,
+                pinned_round=exp_rnd, drand_beacon=b1,
+                active_uids=[0, 1], active_hotkeys={0: "hk-0", 1: "hk-trusted"},
+            )
+    assert not forged.exists()
+    records = []
+    for peer in (vo, vv):
+        assert peer._load_sealed_epoch(1)[1] == "ready"
+        with sqlite3.connect(peer.db_path) as conn:
+            records.append(json.loads(conn.execute("SELECT payload FROM joint_decisions WHERE epoch=1").fetchone()[0]))
+    assert records[0] == records[1]
+    assert records[0]["epoch_manifest_digest"] == j_raw["epoch_manifest_digest"]
     res_o, res_v = execute_dual_validator_consensus_round(
         vo, vv, epoch=1, commit_start_block=200, deadline_block=220,
         pinned_round=exp_rnd, drand_beacon=b1,
@@ -5003,6 +5023,7 @@ def test_r26_partial_stage_recovery_int64_residual_empty_tip_single_read_mirror_
     )
     assert res_o["submit_result"]["success"] is True and res_v["submit_result"]["success"] is True
     assert res_o["epoch_manifest_digest"] == res_v["epoch_manifest_digest"]
+    assert json.loads(forged.read_text()) == records[0]
     assert not j_path.exists()
 
     # --- 2. SQLite signed 64-bit integer overflow & range rejection ---
@@ -6630,7 +6651,10 @@ def test_r30_authenticated_journal_unified_recovery_commit_policy_ledger_monoton
     assert len(res_lin["advances"]) == 1 and res_lin["advances"][0]["uid"] == 1
 
 
-def test_revoked_champion_loses_credit_after_restart(tmp_path):
+def test_revoked_champion_loses_credit_after_restart(tmp_path, monkeypatch):
+    import hashlib
+    import pytest
+    from cycletithe.meter import MeterInfraError
     from cycletithe.scoring import derive_epoch_seed
 
     chain = CycleTitheChainClient(network="test", netuid=1, offline=True)
@@ -6654,6 +6678,36 @@ def test_revoked_champion_loses_credit_after_restart(tmp_path):
                                strategy="copier" if epoch == 1 else "honest_v2", cache_dir=cache)
         commit, reveal = miner.prepare_and_commit(task, epoch=epoch, salt=f"s{epoch}", commit_block=epoch * 100,
                                                   copied_kernel=candidate if epoch == 1 else None)
+        if epoch == 2:
+            # Inject a host error on this champion only, after reference metering.
+            # The message deliberately resembles a guest trap.
+            real_load = validator.meter.load_and_validate
+            real_instantiate = validator.meter.linker.instantiate
+            failing = set()
+
+            def remember_champion(wasm, *args, **kwargs):
+                loaded = real_load(wasm, *args, **kwargs)
+                if hashlib.sha256(wasm).hexdigest() == sha:
+                    failing.add(id(loaded[0]))
+                return loaded
+
+            def host_error(store, mod):
+                if id(mod) in failing:
+                    raise RuntimeError("wasm_trap: memory or fuel unavailable on host")
+                return real_instantiate(store, mod)
+
+            with monkeypatch.context() as mp:
+                mp.setattr(validator.meter, "load_and_validate", remember_champion)
+                mp.setattr(validator.meter.linker, "instantiate", host_error)
+                with pytest.raises(MeterInfraError, match="wasmtime_execution_failed"):
+                    validator.run_epoch(
+                        epoch=2, drand_beacon=fetch_drand_beacon(offline=True, epoch_hint=2),
+                        active_uids=list(keys), active_hotkeys=keys, reveals={commit.commit_hash: reveal}, dry_run=True,
+                    )
+            assert validator._load_sealed_epoch(2) is None
+            assert validator._load_sealed_epoch(1)[0]["weights"]["1"] > 0
+            assert [a.wasm_sha256 for a in validator.history_advances] == [sha]
+            assert CycleTitheValidator(**config).history_advances == validator.history_advances
         result = validator.run_epoch(
             epoch=epoch, drand_beacon=fetch_drand_beacon(offline=True, epoch_hint=epoch),
             active_uids=list(keys), active_hotkeys=keys, reveals={commit.commit_hash: reveal}, dry_run=True,

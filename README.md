@@ -26,7 +26,7 @@ python3.12 -m venv .venv
 | Eligible vs late submissions | UIDs `1` and `3` evaluated, UID `4` excluded |
 | Two validator hotkeys | Both export UIDs `[0, 1, 3]` and SDK weights `[52296, 65535, 17531]` |
 
-The verifier checks the BLS signature cryptographically and tests the other fields for consistency with the archived run. It does not establish chain inclusion or replay the historical WASM evaluation. Both validator hotkeys ran on one host. [Execution details and transaction identifiers](docs/TESTNET_STATUS.md) document what was live. The new crash-recovery and credit-revocation rules are covered by local tests.
+The verifier checks the BLS signature cryptographically and tests the other fields for consistency with the archived run. It does not establish chain inclusion or replay the historical WASM evaluation. Both validator hotkeys ran on one host. [Execution details and transaction identifiers](docs/TESTNET_STATUS.md) document what was live. The new crash-recovery and credit-revocation rules are covered by local tests. Credits awarded in Finney Epochs 1–4 have no recorded binary binding and cannot be withdrawn by this rule.
 
 ## Component Status
 
