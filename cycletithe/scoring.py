@@ -229,14 +229,21 @@ def compute_validator_digest(validator_hotkey: str, cost_matrix: dict[str, Any])
 
 
 def _consume_literal_suffix(text: str, idx: int) -> int:
-    """Advance past an optional Rust literal suffix identifier immediately after a closing quote."""
-    n = len(text)
-    if idx < n and (text[idx].isalpha() or text[idx] == "_"):
-        j = idx + 1
-        while j < n and (text[j].isalnum() or text[j] == "_"):
-            j += 1
-        return j
-    return idx
+    """Consume an identifier when present, including Unicode continuation characters."""
+    if idx >= len(text) or not text[idx].isidentifier():
+        return idx
+    j = idx + 1
+    while j < len(text) and ("_" + text[j]).isidentifier():
+        j += 1
+    return j
+
+
+def _consume_rust_raw_ident(text: str, idx: int) -> int | None:
+    """Consume r#identifier as one token, distinct from a raw string opener."""
+    if not text.startswith("r#", idx):
+        return None
+    end = _consume_literal_suffix(text, idx + 2)
+    return end if end > idx + 2 else None
 
 
 def strip_rust_comments(src_bytes: bytes, *, mask_literals: bool = False) -> str:
@@ -342,7 +349,14 @@ def strip_rust_comments(src_bytes: bytes, *, mask_literals: bool = False) -> str
             continue
 
         prev_ch = text[i - 1] if i > 0 else ""
-        is_prev_ident = bool(prev_ch) and (prev_ch.isalnum() or prev_ch in ("_", "'"))
+        is_prev_ident = bool(prev_ch) and (prev_ch == "'" or ("_" + prev_ch).isidentifier())
+
+        if not is_prev_ident and ch == "r":
+            raw_ident_end = _consume_rust_raw_ident(text, i)
+            if raw_ident_end is not None:
+                out.append(text[i:raw_ident_end])
+                i = raw_ident_end
+                continue
 
         # Raw / byte-raw / C-raw string literals: r"...", br#"..."#, cr#"..."#
         # Only valid when NOT immediately preceded by an identifier character or lifetime apostrophe.
@@ -481,7 +495,15 @@ def canonicalize_kernel(src_bytes: bytes) -> bytes:
             continue
 
         prev_ch = stripped[i - 1] if i > 0 else ""
-        is_prev_ident = bool(prev_ch) and (prev_ch.isalnum() or prev_ch in ("_", "'"))
+        is_prev_ident = bool(prev_ch) and (prev_ch == "'" or ("_" + prev_ch).isidentifier())
+
+        if not is_prev_ident and ch == "r":
+            raw_ident_end = _consume_rust_raw_ident(stripped, i)
+            if raw_ident_end is not None:
+                out.append(stripped[i:raw_ident_end])
+                prev_space = False
+                i = raw_ident_end
+                continue
 
         if not is_prev_ident and ch in ("r", "b", "c") and (ch == "r" or nxt == "r"):
             start = i

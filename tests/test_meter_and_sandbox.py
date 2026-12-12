@@ -203,6 +203,8 @@ def test_sandbox_comment_stripped_gate_env_ban_and_two_dir_reproducible_sha(tmp_
     d2 = _create_mini_crate(tmp_path / "beta_completely_different_path_two")
     src = (d1 / "src" / "kernel.rs").read_bytes()
     src += b'pub fn helper_use_file() -> &\'static str { "use file" }\n'
+    src += b'pub fn helper_raw_ident_string() -> &\'static str { stringify!(r#r"\\" ") }\n'
+    src += b'pub fn helper_raw_ident_block() -> &\'static str { stringify!(r#br"\\" /* ") }\n'
     w1 = compile_kernel_to_wasm(d1, src, cache_dir=None)
     w2 = compile_kernel_to_wasm(d2, src, cache_dir=None)
     assert hashlib.sha256(w1).hexdigest() == hashlib.sha256(w2).hexdigest()
@@ -621,6 +623,21 @@ def test_nested_macro_imports_and_wildcards() -> None:
             validate_kernel_source(declaration + b'pub fn solve(_: &[u8], out: &mut Vec<u8>) {out.extend_from_slice(e!("HOME").as_bytes());}')
     validate_kernel_source(b"use{core::{cmp::min as minimum}};")
 
+    # Grouped std/core imports of forbidden modules and whole-crate aliases must be rejected
+    for declaration in (
+        b"use std::{fs};", b"use std::{net};", b"use std::{env};", b"use std::{process};",
+        b"use std::{thread};", b"use std::{os};", b"use std::{ffi};", b"use std::{io};",
+        b"use std::{time};", b"use core::{fs};", b"use core::{net};", b"use core::{env};",
+        b"use core::{process};", b"use core::{thread};", b"use core::{os};", b"use core::{ffi};",
+        b"use core::{io};", b"use core::{time};", b"use std::{cmp::min, fs};",
+        b"use{std::{fs}};", b"use/**/{core::{env}};", b"use std as s;", b"use core as c;",
+        b"use std::{self as s};", b"use core::{self as c};", b"use core::{self as c, cmp::min};",
+        b"use{core::{self as c}};", b"use ::std as s;", b"use ::core::{self as c};",
+        b"use {std as s};", b"use {core as c};", b"use {std::{fs as f}};",
+    ):
+        with pytest.raises(SandboxSecurityError):
+            validate_kernel_source(declaration + b'pub fn solve(_: &[u8], out: &mut Vec<u8>) {out.push(0);}')
+
     # Literal masking: harmless literals containing import-like text must pass
     for harmless in (
         b'pub fn solve(_: &[u8], out: &mut Vec<u8>) { out.extend_from_slice(b"use file"); }',
@@ -634,13 +651,25 @@ def test_nested_macro_imports_and_wildcards() -> None:
     ):
         validate_kernel_source(harmless)
 
-    from cycletithe.scoring import strip_rust_comments
+    from cycletithe.scoring import canonicalize_kernel, strip_rust_comments
 
     for literal in (b'"use file"', b'r##"use file; "quoted" "##', b'br#"use file"#', b"';'", b"'\\n'"):
         assert strip_rust_comments(literal) == literal.decode()
         assert strip_rust_comments(literal, mask_literals=True) == " "
         with pytest.raises(SandboxSecurityError):
             validate_kernel_source(b"const _: () = { let _ = " + literal + b"; use{core::*}; };")
+
+    # A raw identifier and an ordinary escaped string are separate tokens.
+    for raw_ident in (b"r#r", b"r#br", b"r#cr"):
+        for text in (b'"\\" "', b'"\\" /* "', b'"\\" //"'):
+            prefix = b"const _: () = { let _ = stringify!(" + raw_ident + text + b"); "
+            source = prefix + b"const MARKER: u8 = 0; };"
+            assert strip_rust_comments(source) == source.decode()
+            assert canonicalize_kernel(source) == source
+            assert "MARKER" in strip_rust_comments(source, mask_literals=True)
+            validate_kernel_source(source)
+            with pytest.raises(SandboxSecurityError):
+                validate_kernel_source(prefix + b"use {core::*}; };")
 
     # Real forbidden imports after harmless literals must still raise
     for forbidden in (

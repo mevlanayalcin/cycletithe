@@ -312,15 +312,30 @@ def validate_kernel_source(kernel_bytes: bytes, max_patch_bytes: int = 32_768) -
         "include", "include_bytes", "include_str", "option_env", "env", "file",
         "line", "column", "module_path", "asm", "global_asm", "concat_bytes", "*",
     }
-    in_use = False
-    for token in re.finditer(r"\w+|[;*]", stripped):
+    system_roots = {"std", "core"}
+    system_children = {"time", "fs", "net", "env", "process", "thread", "os", "ffi", "io"}
+    in_use = system_tree = False
+    previous = ""
+    for token in re.finditer(r"(?:r#)?\w+|[;*]", stripped):
         name = token.group()
         if name == ";":
-            in_use = False
+            in_use = system_tree = False
         elif name == "use":
             in_use = True
-        elif in_use and name in forbidden_imports:
-            raise SandboxSecurityError("banned_construct:host_macro_path_or_import")
+            system_tree = False
+            previous = ""
+        elif in_use:
+            bare = name.removeprefix("r#")
+            if bare in forbidden_imports:
+                raise SandboxSecurityError("banned_construct:host_macro_path_or_import")
+            if bare in system_roots:
+                system_tree = True
+            if system_tree and (
+                bare in system_children
+                or (name == "as" and previous in ("std", "core", "self"))
+            ):
+                raise SandboxSecurityError("banned_construct:std_io_or_sys")
+            previous = bare
     for label, pattern in BANNED_KERNEL_PATTERNS:
         if pattern.search(stripped):
             raise SandboxSecurityError(f"banned_construct:{label}")
