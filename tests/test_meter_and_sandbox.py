@@ -643,6 +643,22 @@ def test_nested_macro_imports_and_wildcards() -> None:
             validate_kernel_source(f"pub mod /* name */ {ident} /* end */ ;".encode())
         validate_kernel_source(f"mod {ident} {{ pub fn f() {{}} }}".encode())
 
+    # Check all eleven Rust Pattern_White_Space characters on both paths.
+    for space in "\t\n\v\f\r \x85\u200e\u200f\u2028\u2029":
+        for token in ("env", "include", "macro_rules"):
+            with pytest.raises(SandboxSecurityError):
+                validate_kernel_source(f"{token}{space}!();".encode())
+        with pytest.raises(SandboxSecurityError):
+            validate_kernel_source(f"std::{space}env".encode())
+        validate_kernel_source(f'const TEXT: &str = "env{space}!";'.encode())
+
+    validate_kernel_source(b"fn times<'a>(x: &'a u32) -> impl Copy + use<'a> { *x * 2 }")
+    validate_kernel_source(b"use core::cmp::{self as c};")
+    validate_kernel_source(b"#![allow(dead_code)]\npub fn helper() {}")
+    for header in ("#!dummy", "\ufeff#!dummy", "#!/*"):
+        with pytest.raises(SandboxSecurityError, match="script_shebang"):
+            validate_kernel_source((header + "\npub fn helper() {}").encode())
+
     for attr in (
         '#[r#path = "x"]', '#![r#path = "x"]', '#[r#cfg_attr(x, path = "x")]',
         '#[r#no_mangle]', '#[tool::r#path = "x"]', '#[örnek::r#path = "x"]',

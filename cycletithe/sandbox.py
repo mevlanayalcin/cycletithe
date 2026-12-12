@@ -283,7 +283,7 @@ def _rust_tokens(source: str) -> Iterator[str]:
     """Read identifiers and punctuation from the masked source."""
     i = 0
     while i < len(source):
-        if source[i].isspace() or source[i] in ("\u200e", "\u200f"):
+        if source[i].isspace():
             i += 1
             continue
         if source.startswith("::", i):
@@ -340,13 +340,21 @@ def validate_kernel_source(kernel_bytes: bytes, max_patch_bytes: int = 32_768) -
     if len(kernel_bytes) > max_patch_bytes:
         raise SandboxSecurityError(f"patch_too_large:{len(kernel_bytes)}>{max_patch_bytes}")
     try:
-        kernel_bytes.decode("utf-8")
+        kernel_text = kernel_bytes.decode("utf-8")
     except UnicodeDecodeError as exc:
         raise SandboxSecurityError("non_utf8_kernel") from exc
+
+    # Kernel modules cannot contain script headers. Check before removing
+    # comments so a header cannot alter where a Rust comment begins.
+    first_line = kernel_text.partition("\n")[0].removeprefix("\ufeff")
+    if first_line.startswith("#!") and not first_line[2:].lstrip(" \t").startswith("["):
+        raise SandboxSecurityError("script_shebang")
 
     # Scan the same lexical stream in both checks. Keep the canonical source
     # used for scoring and compilation unchanged.
     stripped = strip_rust_comments(kernel_bytes, mask_literals=True)
+    # Rust Pattern_White_Space includes two marks outside Python's \s.
+    stripped = stripped.replace("\u200e", " ").replace("\u200f", " ")
     # A use-tree is delimited by its terminating semicolon, independent of
     # whitespace, nesting, leading ::, and raw identifiers. Inspect identifiers
     # conservatively even in malformed trees. Never allow a wildcard macro import.
@@ -356,28 +364,40 @@ def validate_kernel_source(kernel_bytes: bytes, max_patch_bytes: int = 32_768) -
     }
     system_roots = {"std", "core"}
     system_children = {"time", "fs", "net", "env", "process", "thread", "os", "ffi", "io"}
-    in_use = system_tree = False
-    previous = ""
     tokens = list(_rust_tokens(stripped))
-    for name in tokens:
+    in_use = False
+    # Depth below std/core, or None outside a standard library subtree.
+    system_depth: int | None = None
+    parents: list[int | None] = []
+    for idx, name in enumerate(tokens):
         if name == ";":
-            in_use = system_tree = False
+            in_use = False
         elif name == "use":
-            in_use = True
-            system_tree = False
-            previous = ""
+            # Precise capture bounds (`+ use<'a>`) do not introduce imports.
+            in_use = idx + 1 < len(tokens) and tokens[idx + 1] != "<"
+            system_depth = None
+            parents.clear()
         elif in_use:
-            bare = name.removeprefix("r#")
-            if bare in forbidden_imports:
-                raise SandboxSecurityError("banned_construct:host_macro_path_or_import")
-            if bare in system_roots:
-                system_tree = True
-            if system_tree and (
-                bare in system_children
-                or (name == "as" and previous in ("std", "core", "self"))
-            ):
-                raise SandboxSecurityError("banned_construct:std_io_or_sys")
-            previous = bare
+            if name == "{":
+                parents.append(system_depth)
+            elif name == "}":
+                system_depth = parents.pop() if parents else None
+            elif name == ",":
+                system_depth = parents[-1] if parents else None
+            elif name == "as":
+                if system_depth == 0:
+                    raise SandboxSecurityError("banned_construct:std_io_or_sys")
+            elif name != "::":
+                bare = name.removeprefix("r#")
+                if bare in forbidden_imports:
+                    raise SandboxSecurityError("banned_construct:host_macro_path_or_import")
+                if bare in system_roots:
+                    system_depth = 0
+                elif system_depth is not None:
+                    if bare in system_children:
+                        raise SandboxSecurityError("banned_construct:std_io_or_sys")
+                    if bare != "self":
+                        system_depth += 1
     _check_mod_and_attr_tokens(tokens)
     for label, pattern in BANNED_KERNEL_PATTERNS:
         if pattern.search(stripped):
