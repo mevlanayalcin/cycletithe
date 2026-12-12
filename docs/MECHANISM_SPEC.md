@@ -37,9 +37,11 @@ $$
 g_i(C; A) = \ln\!\left(\frac{\text{Cost}(A, x_{e,i})}{\text{Cost}(C, x_{e,i})}\right), \qquad \bar{g}(C; R_T) = \frac{1}{m}\sum_{i=1}^{m} g_i(C; R_T)
 $$
 
-A submission must pass **both**:
+Every parity-correct candidate faces the reference gate and, when present, the standing champion gate.
 - **Reference gate:** $\min_i g_i(C; R_T) \ge -\delta_{\text{floor}}$ (`delta_floor = 0.02`)
-- **Champion gate** (whenever $B_{T,e} \neq R_T$, including sequential intra-epoch champions): $\min_i g_i(C; B_{T,e}) \ge -\delta_{\text{floor}}$
+- **Champion gate** (whenever $B_{T,e} \neq R_T$): $\min_i g_i(C; B_{T,e}) \ge -\delta_{\text{floor}}$
+
+Only candidates whose gain exceeds the running frontier by at least `tick_eps = 0.005` face an additional comparison against the latest winner within the epoch. The same rule applies to previously paid resubmissions. Missing the tick alone carries no cooldown.
 
 Any parity failure, typed guest trap, missing reveal, commit mismatch, or tail regression triggers a full `cooldown_epochs = 2` **hotkey-keyed** block (`blocked_through_epoch = e + 2`, blocking epochs $e+1$ and $e+2$, checked *before* HTTP fetch or compilation) persisted in SQLite.
 
@@ -88,7 +90,7 @@ Any parity failure, typed guest trap, missing reveal, commit mismatch, or tail r
 
 The local trust boundary is the two validator SQLite files and their signing keys. The runner locks both peers in canonical path order. SQLite rollback journals and full synchronization are required for the attached-database transactions.
 
-1. Select recovery evidence once. A new round freezes verified miner reveals before scoring. A recovering round uses the attested snapshot with no second fetch. An unsigned window file cannot authorize a past window.
+1. Select recovery evidence once. A new round freezes verified miner reveals before scoring. A recovering round uses the attested snapshot with no second fetch. An unsigned window file cannot authorize a past window. Only a surviving SQLite schedule row preserves the original `announced_at_block`. Verified seals and journals authenticate the bounds and policy. After schedule database loss, both scheduled and direct recovery record `0` for the unknown announcement height.
 2. Compare manifest digests. Each manifest binds evaluations, rejection codes and reserve weight. Compiler diagnostics, temporary paths, trap backtraces and formatted score annotations are excluded from signed rows. Numeric costs and fuel totals remain bound. Match each evaluation to exactly one cost-matrix row and verify its candidate fuel total. Recompute the validator-specific digest from the hotkey and matrix.
 3. Persist the complete recovery payload and attestations across both databases in one transaction. A crash before JSON publication or between peer seals can resume from SQLite.
 4. After both peers have sealed the same epoch, store a matching decision in both databases atomically. An editable JSON decision alone cannot authorize submission. The two chain calls are separate and can finish at different times.

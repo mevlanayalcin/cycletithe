@@ -56,6 +56,13 @@ from cycletithe.subnet.validator import (
     write_paired_decision,
 )
 from cycletithe.subnet.window import commit_or_load_scheduled_window, publish_or_load_live_epoch_window
+from scripts.sync_scheduled_epoch import (
+    _SUBMITTED_V1_EPOCH,
+    _SUBMITTED_V1_NETUID,
+    _SUBMITTED_V1_NETWORK,
+    _validate_epoch_row,
+    _verify_submitted_v1_pair,
+)
 
 
 def _check_db_parent_ready_sqlite(db_path: Path, epoch: int) -> None:
@@ -437,6 +444,11 @@ def reconcile_runner_window_evidence_with_policy(
         if len(set(cfg_hks)) != len(cfg_hks):
             raise RuntimeError(f"dual_validator_duplicate_hotkey:{cfg_hks[0]}")
 
+    submitted_v1_rows: dict[str, dict[int, dict[str, Any]]] = {}
+    check_history = (
+        epoch > _SUBMITTED_V1_EPOCH and expected_network == _SUBMITTED_V1_NETWORK
+        and expected_netuid == _SUBMITTED_V1_NETUID
+    )
     sealed_wins: list[tuple[int, int]] = []
     sealed_digests: list[str] = []
     sealed_policies: list[bool] = []
@@ -461,6 +473,7 @@ def reconcile_runner_window_evidence_with_policy(
         if att_row is not None:
             peer_trusted_attestations[p_key] = att_row
         with sqlite3.connect(db_p) as conn:
+            conn.execute("BEGIN")
             tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
             legacy_cutoff = validate_db_cutoff_and_identity(
                 conn,
@@ -483,6 +496,24 @@ def reconcile_runner_window_evidence_with_policy(
                 if "epoch" in cols and conn.execute("SELECT 1 FROM epochs WHERE epoch = ?", (int(epoch),)).fetchone() is not None:
                     raise RuntimeError(f"corrupt_surviving_seal_missing_receipt_column:{db_p}:epoch={epoch}")
                 continue
+            # Validate the old parent for each peer even during a partial stage,
+            # when one peer already has a child seal. Use the scheduler's rules.
+            if check_history:
+                if "submission_status" not in cols or "deadline_block" not in cols:
+                    if conn.execute("SELECT 1 FROM epochs WHERE epoch=?", (_SUBMITTED_V1_EPOCH,)).fetchone():
+                        raise RuntimeError("incomplete_epoch5_history_schema")
+                else:
+                    historical = conn.execute(
+                        "SELECT submission_status, receipt_json, deadline_block FROM epochs WHERE epoch=?",
+                        (_SUBMITTED_V1_EPOCH,),
+                    ).fetchone()
+                    if historical is not None:
+                        db_meta = dict(conn.execute("SELECT key, value FROM meta"))
+                        submitted_v1_rows[p_key] = {_SUBMITTED_V1_EPOCH: _validate_epoch_row(
+                            db_p, _SUBMITTED_V1_EPOCH, row=historical, legacy_cutoff=legacy_cutoff,
+                            db_meta=db_meta, expected_netuid=expected_netuid,
+                            expected_execution_mode="live", expected_burn_uid=expected_burn_uid,
+                        )}
             if "deadline_block" in cols:
                 row = conn.execute(
                     "SELECT receipt_json, deadline_block FROM epochs WHERE epoch = ?", (int(epoch),)
@@ -498,6 +529,9 @@ def reconcile_runner_window_evidence_with_policy(
                 max_ep = int(tip_r[0]) if tip_r and tip_r[0] is not None else 0
                 if max_ep == 0:
                     peer_parent_states[p_key] = (0, "")
+                elif max_ep in submitted_v1_rows.get(p_key, {}):
+                    parent = submitted_v1_rows[p_key][max_ep]
+                    peer_parent_states[p_key] = (max_ep, parent["epoch_manifest_digest"])
                 else:
                     if has_dl_col:
                         pr = conn.execute("SELECT receipt_json, deadline_block FROM epochs WHERE epoch = ?", (max_ep,)).fetchone()
@@ -512,7 +546,7 @@ def reconcile_runner_window_evidence_with_policy(
                         receipt_json=pr[0],
                         deadline_block_col=pr[1] if has_dl_col else _UNSET,
                         legacy_cutoff=legacy_cutoff,
-                        require_usable_window=False,
+                        require_usable_window=max_ep > legacy_cutoff,
                         expected_netuid=expected_netuid,
                         expected_execution_mode="live",
                     )
@@ -543,6 +577,11 @@ def reconcile_runner_window_evidence_with_policy(
                 sealed_policies.append(bool(s_mb["open_external"]))
         sealed_peer_keys.add(p_key)
 
+    if check_history:
+        _verify_submitted_v1_pair(
+            submitted_v1_rows.get(str(peer_db_paths[0].resolve()), {}),
+            submitted_v1_rows.get(str(peer_db_paths[1].resolve()), {}),
+        )
     if len(observed_hotkeys) == 2 and observed_hotkeys[0] == observed_hotkeys[1]:
         raise RuntimeError(f"dual_validator_duplicate_hotkey:{observed_hotkeys[0]}")
     if len(sealed_wins) == 2 and sealed_wins[0] != sealed_wins[1]:

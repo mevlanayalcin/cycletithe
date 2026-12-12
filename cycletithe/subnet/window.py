@@ -233,8 +233,6 @@ def select_scheduled_window(
     if recovered_open_external is not None:
         eff_open_ext = recovered_open_external
         eff_policy = POLICY_OPEN_EXTERNAL if recovered_open_external else POLICY_HOST_DEMO
-    elif persisted_policy is not None:
-        eff_open_ext, eff_policy = persisted_policy
     elif require_explicit_recovery_policy and (is_recovery or norm_sealed is not None or norm_journal is not None):
         raise RuntimeError(f"recovery_missing_explicit_window_policy:epoch={target_ep}")
     else:
@@ -251,7 +249,8 @@ def select_scheduled_window(
             "commit_start_block": int(recovery_win[0]),
             "commit_deadline_block": int(recovery_win[1]),
             "recovery": True,
-            "announced_at_block": int(parsed_persisted[2]) if (parsed_persisted is not None and parsed_persisted[2] > 0) else 0,
+            # Seals and journals attest bounds and policy, never the original publication height.
+            "announced_at_block": 0,
             "open_external": eff_open_ext,
             "compilation_policy": eff_policy,
         }
@@ -427,8 +426,6 @@ def commit_or_load_scheduled_window(
             if recovered_open_external is not None:
                 eff_open_ext = recovered_open_external
                 eff_pol = POLICY_OPEN_EXTERNAL if recovered_open_external else POLICY_HOST_DEMO
-            elif persisted_pol is not None:
-                eff_open_ext, eff_pol = persisted_pol
             elif require_explicit_recovery_policy and (is_recovery or sealed_window is not None or journal_window is not None):
                 raise RuntimeError(f"recovery_missing_explicit_window_policy:epoch={target_ep}")
             else:
@@ -437,12 +434,8 @@ def commit_or_load_scheduled_window(
                 "epoch": int(target_ep),
                 "commit_start_block": int(norm_req[0]),
                 "commit_deadline_block": int(norm_req[1]),
-                "recovery": bool(is_recovery),
-                "announced_at_block": (
-                    int(parsed_p[2])
-                    if (parsed_p is not None and parsed_p[2] > 0)
-                    else (0 if is_recovery else int(current_block))
-                ),
+                "recovery": bool(is_recovery or has_verified_recovery),
+                "announced_at_block": 0 if (is_recovery or has_verified_recovery) else int(current_block),
                 "open_external": eff_open_ext,
                 "compilation_policy": eff_pol,
             }

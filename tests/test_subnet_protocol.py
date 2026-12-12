@@ -5545,9 +5545,9 @@ def test_r28_consecutive_recovery_bound_policy_advance_epoch_export_summary_and_
     tmp_path: Path, monkeypatch
 ) -> None:
     """Verify Round-28 all 5 Astra R27 P1 closures (+ Fable P2 #1):
-    1. Two consecutive loads after `scheduled_windows.db` loss with a surviving seal preserve
-       original `announced_at_block` AND `open_external=True` without creating conflicting mirrors
-       (also tested for seal-only recovery with both mirrors absent).
+    1. A surviving SQLite row preserves the original publication height. After DB loss
+       both seal and journal recovery preserve verified policy but report unknown height
+       even if both unsigned mirrors agree on a forged value.
     2. Admission policy (`open_external`) is cryptographically bound into `manifest_body` & journal:
        a restarted `broadcast_staged_epoch()` or `import_journaled_preparation()` with OMITTED
        `open_external=None` still enforces `manifest_body["open_external"] == True` (pausing with
@@ -5640,7 +5640,7 @@ def test_r28_consecutive_recovery_bound_policy_advance_epoch_export_summary_and_
     b2 = {"round": exp_rnd2, "signature": "48" * 48, "randomness": "58" * 32, "bls_verified": True}
     monkeypatch.setattr(val_mod, "verify_drand_beacon", lambda b, **kw: dict(b))
 
-    # --- 1. Two consecutive loads after schedule-DB loss with surviving seal preserve announcement height! ---
+    # --- 1. Only a surviving schedule row authenticates the announcement height. ---
     c_dir = tmp_path / "consec_recovery"
     c_dir.mkdir()
     w0 = publish_or_load_live_epoch_window(
@@ -5650,22 +5650,42 @@ def test_r28_consecutive_recovery_bound_policy_advance_epoch_export_summary_and_
     )
     assert w0["announced_at_block"] == 495 and w0["open_external"] is True
     st0, dl0 = int(w0["commit_start_block"]), int(w0["commit_deadline_block"])
-    (c_dir / "scheduled_windows.db").unlink()
-    # Consecutive load #1 (with higher current_block=550!)
-    w1 = publish_or_load_live_epoch_window(
+    windows_db = c_dir / "scheduled_windows.db"
+
+    def forge_mirror_heights():
+        for mirror_name in ("sync_window.json", "sync_window_test_n673_ep5.json"):
+            mirror_path = c_dir / mirror_name
+            mirror = json.loads(mirror_path.read_text())
+            mirror["announced_at_block"] = 999
+            mirror_path.write_text(json.dumps(mirror))
+
+    forge_mirror_heights()
+    existing = publish_or_load_live_epoch_window(
         c_dir, network="test", netuid=673, target_ep=5, is_recovery=True,
         sealed_window=(st0, dl0), journal_window=None, finalized_block=545, current_block=550,
-        isolated_worker_configured=False,
+        isolated_worker_configured=False, recovered_open_external=True,
+        require_explicit_recovery_policy=True,
     )
-    assert w1["announced_at_block"] == 495 and w1["open_external"] is True
-    # Consecutive load #2 after DB loss AGAIN (with even higher current_block=600!)
-    (c_dir / "scheduled_windows.db").unlink()
-    w2 = publish_or_load_live_epoch_window(
-        c_dir, network="test", netuid=673, target_ep=5, is_recovery=True,
-        sealed_window=(st0, dl0), journal_window=None, finalized_block=595, current_block=600,
-        isolated_worker_configured=False,
-    )
-    assert w2["announced_at_block"] == 495 and w2["open_external"] is True
+    assert existing["announced_at_block"] == 495 and existing["open_external"] is True
+
+    for direct in (False, True):
+        windows_db.unlink()
+        forge_mirror_heights()
+        win = (st0, dl0)
+        recovered = publish_or_load_live_epoch_window(
+            c_dir, network="test", netuid=673, target_ep=5, is_recovery=True,
+            sealed_window=None if direct else win, journal_window=win if direct else None,
+            requested_window=win if direct else None, finalized_block=595, current_block=600,
+            isolated_worker_configured=False, recovered_open_external=True,
+            require_explicit_recovery_policy=True,
+        )
+        assert recovered["announced_at_block"] == 0 and recovered["open_external"] is True
+        assert recovered["recovery"] is True
+        with sqlite3.connect(windows_db) as conn:
+            assert conn.execute(
+                "SELECT announced_at_block, recovery FROM scheduled_windows WHERE epoch=5"
+            ).fetchone() == (0, 1)
+        assert json.loads((c_dir / "sync_window.json").read_text())["announced_at_block"] == 0
     # Seal-only recovery (no DB, no mirrors) across two consecutive loads keeps `announced_at_block == 0`!
     so_dir = tmp_path / "seal_only_consec"
     so_dir.mkdir()
@@ -6678,7 +6698,7 @@ def test_submitted_history_pair_read_only(tmp_path, monkeypatch):
                          "receipt_json TEXT, deadline_block INTEGER)")
             conn.executemany("INSERT INTO meta VALUES (?, ?)", [
                 ("network", "test"), ("netuid", "673"), ("execution_mode", "live"),
-                ("validator_hotkey", hotkey),
+                ("validator_hotkey", hotkey), ("legacy_manifest_cutoff_epoch", "0"),
             ])
             conn.execute("INSERT INTO epochs VALUES (5, ?, ?, ?)", (status, raw, deadline))
         return path
@@ -6686,8 +6706,8 @@ def test_submitted_history_pair_read_only(tmp_path, monkeypatch):
     raw_a, raw_b = make_receipt("owner"), make_receipt("peer")
     monkeypatch.setattr(sync, "_SUBMITTED_V1_RECEIPT_HASHES",
                         frozenset(hashlib.sha256(r.encode()).hexdigest() for r in (raw_a, raw_b)))
-    owner = make_db("owner.db", "owner", raw_a)
-    peer = make_db("peer.db", "peer", raw_b)
+    owner = make_db("val_owner_live.db", "owner", raw_a)
+    peer = make_db("val_val1_live.db", "peer", raw_b)
     reconcile = sync._reconcile_target_epoch
     assert reconcile(owner, peer) == (6, False, None)
     for other in (owner, tmp_path / "missing.db"):
@@ -6701,6 +6721,33 @@ def test_submitted_history_pair_read_only(tmp_path, monkeypatch):
     ):
         with pytest.raises(RuntimeError, match=error):
             reconcile(owner, other)
+
+    from scripts import run_live_testnet_round as runner
+
+    def preflight():
+        return runner.reconcile_runner_window_evidence(
+            tmp_path, 6, expected_network="test", expected_netuid=673,
+            expected_hotkeys={"val_owner_live.db": "owner", "val_val1_live.db": "peer"},
+        )
+
+    def set_history(path, raw, status="submitted"):
+        with sqlite3.connect(path) as conn:
+            conn.execute("UPDATE epochs SET receipt_json=?, submission_status=? WHERE epoch=5", (raw, status))
+
+    assert preflight() == (False, None, None)
+    for path, raw in ((owner, raw_a), (peer, raw_b)):
+        for changed, status in ((raw + " ", "submitted"), (raw, "ready")):
+            set_history(path, changed, status)
+            with pytest.raises(RuntimeError, match="corrupt_surviving_seal_manifest"):
+                preflight()
+            set_history(path, raw)
+    set_history(owner, raw_a + " ")
+    set_history(peer, raw_b + " ")
+    with pytest.raises(RuntimeError, match="corrupt_surviving_seal_manifest"):
+        preflight()
+    set_history(owner, raw_a)
+    set_history(peer, raw_b)
+    assert preflight() == (False, None, None)
 
 
 def test_paid_binary_guest_failure_revokes_credit_archived_and_evicted(tmp_path, monkeypatch):

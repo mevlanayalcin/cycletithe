@@ -76,6 +76,54 @@ def _submitted_history_digest(
     return digest
 
 
+def _validate_epoch_row(
+    db_path: Path,
+    epoch: int,
+    *,
+    row: tuple[Any, Any, Any],
+    legacy_cutoff: int,
+    db_meta: dict[str, Any],
+    expected_netuid: int | None = None,
+    expected_execution_mode: str | None = None,
+    expected_burn_uid: int | None = 0,
+) -> dict[str, Any]:
+    """Apply identical status, receipt and window rules to a single SQLite snapshot."""
+    st, rj, dl_col = row
+    raw_st = str(st) if st is not None else ""
+    if raw_st not in VALID_SUBMISSION_STATUSES:
+        raise RuntimeError(f"unknown_submission_status:db={db_path}:epoch={epoch}:status={raw_st!r}")
+    history_digest = _submitted_history_digest(int(epoch), raw_st, rj, db_meta)
+    require_usable = int(epoch) > legacy_cutoff or raw_st not in TERMINAL_SUBMISSION_STATUSES
+    w_st, w_dl, w_dig, rec = verify_sealed_receipt_window(
+        db_path,
+        int(epoch),
+        receipt_json=rj,
+        deadline_block_col=dl_col,
+        legacy_cutoff=legacy_cutoff,
+        require_usable_window=require_usable and history_digest is None,
+        expected_netuid=expected_netuid,
+        expected_execution_mode=expected_execution_mode,
+        expected_burn_uid=expected_burn_uid,
+    )
+    m_b = rec.get("manifest_body")
+    p_ep = m_b.get("parent_epoch") if isinstance(m_b, dict) else None
+    p_dig = m_b.get("parent_manifest_digest") if isinstance(m_b, dict) else None
+    mb_open = m_b.get("open_external") if (isinstance(m_b, dict) and "open_external" in m_b) else None
+    if mb_open is not None and type(mb_open) is not bool:
+        raise RuntimeError(f"corrupt_surviving_seal_open_external:{db_path}:epoch={epoch}")
+    return {
+        "status": raw_st,
+        "commit_start_block": w_st,
+        "deadline_block": w_dl,
+        "epoch_manifest_digest": w_dig,
+        "parent_epoch": int(p_ep) if type(p_ep) is int else None,
+        "parent_manifest_digest": str(p_dig) if isinstance(p_dig, str) else None,
+        "open_external": mb_open,
+        "weights": rec.get("weights"),
+        "history_receipt_sha256": history_digest,
+    }
+
+
 def _verify_submitted_v1_pair(
     owner: dict[int, dict[str, Any]], val1: dict[int, dict[str, Any]],
 ) -> bool:
@@ -103,6 +151,7 @@ def _load_db_epochs(
         return {}
     out: dict[int, dict[str, Any]] = {}
     with sqlite3.connect(db_path) as conn:
+        conn.execute("BEGIN")
         tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
         legacy_cutoff = validate_db_cutoff_and_identity(
             conn,
@@ -131,40 +180,17 @@ def _load_db_epochs(
             else "SELECT epoch, submission_status, receipt_json, NULL FROM epochs ORDER BY epoch ASC"
         )
         rows = conn.execute(sql).fetchall()
-        for ep, st, rj, dl_col in rows:
-            raw_st = str(st) if st is not None else ""
-            if raw_st not in VALID_SUBMISSION_STATUSES:
-                raise RuntimeError(f"unknown_submission_status:db={db_path}:epoch={ep}:status={raw_st!r}")
-            history_digest = _submitted_history_digest(ep, raw_st, rj, db_meta)
-            require_usable = int(ep) > legacy_cutoff or raw_st not in TERMINAL_SUBMISSION_STATUSES
-            w_st, w_dl, w_dig, rec = verify_sealed_receipt_window(
+        for ep, st, rj, dl in rows:
+            out[int(ep)] = _validate_epoch_row(
                 db_path,
                 int(ep),
-                receipt_json=rj,
-                deadline_block_col=dl_col if has_dl_col else _UNSET,
+                row=(st, rj, dl if has_dl_col else _UNSET),
                 legacy_cutoff=legacy_cutoff,
-                require_usable_window=require_usable and history_digest is None,
+                db_meta=db_meta,
                 expected_netuid=expected_netuid,
                 expected_execution_mode=expected_execution_mode,
                 expected_burn_uid=expected_burn_uid,
             )
-            m_b = rec.get("manifest_body")
-            p_ep = m_b.get("parent_epoch") if isinstance(m_b, dict) else None
-            p_dig = m_b.get("parent_manifest_digest") if isinstance(m_b, dict) else None
-            mb_open = m_b.get("open_external") if (isinstance(m_b, dict) and "open_external" in m_b) else None
-            if mb_open is not None and type(mb_open) is not bool:
-                raise RuntimeError(f"corrupt_surviving_seal_open_external:{db_path}:epoch={ep}")
-            out[int(ep)] = {
-                "status": raw_st,
-                "commit_start_block": w_st,
-                "deadline_block": w_dl,
-                "epoch_manifest_digest": w_dig,
-                "parent_epoch": int(p_ep) if type(p_ep) is int else None,
-                "parent_manifest_digest": str(p_dig) if isinstance(p_dig, str) else None,
-                "open_external": mb_open,
-                "weights": rec.get("weights"),
-                "history_receipt_sha256": history_digest,
-            }
     return out
 
 
