@@ -7,6 +7,9 @@
 - **Public Receipt Explorer & Reveal Archive:** `https://cycletithe.94-237-97-125.sslip.io` (`/api/testnet` serves the archived snapshot below; `/api/reveal/{commit_hash}` serves public preimages; `/api/simulate` is a simulation-only counterfactual).
 - **Archived JSON Receipt Artifact:** [docs/testnet_live_epochs.json](testnet_live_epochs.json)
 
+
+This public demonstration covers Epochs 1–4. The operator’s later Epoch 5 database records show two successful submissions under the previous software and no new awards. The upgrade was tested on private copies of the two databases. The [read-only compatibility rule](MECHANISM_SPEC.md#reading-the-submitted-epoch-5-records) pins the original records. The public verifier covers the Epoch 4 fixture only.
+
 ---
 
 ## 1. Genesis Subnet Activation & Initial Drand Auto-Reveal

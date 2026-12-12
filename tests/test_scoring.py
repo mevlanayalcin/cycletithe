@@ -59,6 +59,66 @@ def test_score_epoch_deltas_rejection_codes_and_cooldowns() -> None:
     assert reasons[3] == "previously_paid_binary"
 
 
+def test_paid_binary_exclusion_after_intra_epoch_champion_gate() -> None:
+    def _mk(uid: int, block: int, cand: list[int], artifact_hash: str) -> MinerEvalResult:
+        return MinerEvalResult(
+            uid=uid,
+            hotkey=f"hk_{uid}",
+            task_id="int8_quant_dot",
+            epoch=1,
+            commit_block=block,
+            commit_hash=f"ch_{uid}_{block:04d}",
+            artifact_hash=artifact_hash,
+            wasm_hash=f"wh_{artifact_hash}",
+            parity_ok=True,
+            ref_costs=[100, 100],
+            cand_costs=cand,
+            ref_fuels=[100, 100],
+            cand_fuels=cand,
+            champion_costs=[80, 80],
+        )
+
+    def _run(paid: set[str]) -> tuple[float, list, list, dict, dict]:
+        earlier = _mk(2, 20, [50, 50], "earlier")
+        later = _mk(3, 30, [60, 30], "later")
+        passing_paid = _mk(4, 40, [25, 25], "passing_paid")
+        hotkey_cooldowns: dict[str, int] = {}
+        frontier, advances, rejected, cd = score_epoch_deltas(
+            math.log(100 / 80),
+            [earlier, later, passing_paid],
+            epoch=1,
+            task_id="int8_quant_dot",
+            cooldown_epochs=2,
+            hotkey_cooldowns=hotkey_cooldowns,
+            paid_binaries=paid,
+        )
+        return frontier, advances, rejected, cd, hotkey_cooldowns
+
+    paid_without = {"wh_passing_paid"}
+    paid_with = {"wh_passing_paid", "wh_later"}
+    snapshot_without = set(paid_without)
+    snapshot_with = set(paid_with)
+    f_a, adv_a, rej_a, cd_a, hk_a = _run(paid_without)
+    f_b, adv_b, rej_b, cd_b, hk_b = _run(paid_with)
+
+    assert paid_without == snapshot_without
+    assert paid_with == snapshot_with
+    assert f_a == f_b
+    assert cd_a == cd_b
+    assert hk_a == hk_b
+    assert [a.uid for a in adv_a] == [2]
+    assert [a.uid for a in adv_b] == [2]
+    reasons_a = {r["uid"]: r["reason"] for r in rej_a}
+    reasons_b = {r["uid"]: r["reason"] for r in rej_b}
+    assert reasons_a[3] == reasons_b[3]
+    assert reasons_a[3].startswith("intra_epoch_champion_tail_regression")
+    assert cd_a[3] == cd_b[3] == 2
+    assert hk_a["hk_3"] == hk_b["hk_3"] == 3
+    assert reasons_a[4] == reasons_b[4] == "previously_paid_binary"
+    assert 4 not in cd_a and 4 not in cd_b
+    assert "hk_4" not in hk_a and "hk_4" not in hk_b
+
+
 def test_commitment_binding_and_seed() -> None:
     patch = b"pub fn solve() {}"
     salt = b"secret_salt"

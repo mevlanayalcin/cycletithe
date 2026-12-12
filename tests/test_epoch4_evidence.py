@@ -124,6 +124,25 @@ def test_rejects_rejection_identity_mismatch():
         verify(receipt)
 
 
+def test_rejects_archive_content_mismatch():
+    mutations = []
+    receipt = json.loads(ARCHIVE.read_text())
+    next(e for e in receipt["evaluations"] if e["uid"] == 3)["mean_log_gain"] = 9
+    mutations.append(receipt)
+    receipt = json.loads(ARCHIVE.read_text())
+    del next(e for e in receipt["evaluations"] if e["uid"] == 3)["cand_costs"]
+    mutations.append(receipt)
+    receipt = json.loads(ARCHIVE.read_text())
+    receipt["evaluations"][0]["cand_costs"][0] += 1
+    mutations.append(receipt)
+    receipt = json.loads(ARCHIVE.read_text())
+    receipt["evaluations"][0]["min_log_gain"] = -0.02
+    mutations.append(receipt)
+    for receipt in mutations:
+        with pytest.raises(ValueError, match="archive content mismatch"):
+            verify(receipt)
+
+
 def test_rejects_rejection_reason_mismatch():
     receipt = json.loads(ARCHIVE.read_text())
     receipt["validator_owner"]["rejections"][1]["reason"] = "champion_tail_regression:-0.1304<-0.02"

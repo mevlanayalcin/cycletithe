@@ -6715,7 +6715,7 @@ def test_paid_binary_guest_failure_revokes_credit_archived_and_evicted(tmp_path,
         sig = fetch_drand_beacon(offline=True, epoch_hint=epoch)["signature"]
         return [int.from_bytes(x[:8], "little") for x in spec.generate_inputs(derive_epoch_seed(sig, task), 12)]
 
-    for mode in ("archived", "evicted"):
+    for mode in ("archived", "evicted", "cost_only"):
         chain = CycleTitheChainClient(network="test", netuid=1, offline=True)
         cache = tmp_path / f"cache_{mode}"
         config = dict(chain=chain, db_path=tmp_path / f"credits_{mode}.db", cache_dir=cache)
@@ -6725,6 +6725,9 @@ def test_paid_binary_guest_failure_revokes_credit_archived_and_evicted(tmp_path,
         candidate = (spec.task_dir / "miners/honest_v1.rs").read_text().replace(
             "let mut pos = 8usize;", f"if cur as u64 == {marker}u64 {{ return; }} let mut pos = 8usize;"
         ).encode()
+
+        if mode == "cost_only":
+            candidate = (spec.task_dir / "miners/honest_v1.rs").read_bytes()
 
         miner1 = CycleTitheMiner(uid=1, hotkey=keys[1], chain=chain, strategy="copier", cache_dir=cache)
         commit1, reveal1 = miner1.prepare_and_commit(task, epoch=1, salt="s1", commit_block=100, copied_kernel=candidate)
@@ -6797,6 +6800,17 @@ def test_paid_binary_guest_failure_revokes_credit_archived_and_evicted(tmp_path,
             epoch=3, drand_beacon=fetch_drand_beacon(offline=True, epoch_hint=3),
             active_uids=list(keys), active_hotkeys=keys, reveals={commit3.commit_hash: reveal3}, dry_run=True,
         )
+        if mode == "cost_only":
+            # Honest v1 still agrees with the reference, but regresses against v2.
+            assert result3["evaluations"][0]["parity_ok"] == 1
+            assert result3["rejections"][0]["reason"] == "champion_tail_regression"
+            assert result3["manifest_body"]["revoked_wasm"] == []
+            assert result3["weights"]["1"] > 0 and result3["weights"]["3"] == 0
+            final = CycleTitheValidator(**config)
+            assert final.hotkey_cooldowns[task][keys[3]] == 5
+            assert any(a.wasm_sha256 == sha for a in final.history_advances)
+            assert final._load_sealed_epoch(3)[0]["weights"] == result3["weights"]
+            continue
         assert result3["weights"]["1"] == 0
         assert result3["weights"]["3"] == 0
         assert result3["advances"] == []

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import math
 from pathlib import Path
@@ -18,6 +19,7 @@ from cycletithe.subnet.chain import (
 
 ARCHIVE = Path(__file__).resolve().parents[1] / "docs/evidence/finney_673_epoch4.json"
 MANIFEST = "30ff51a4e43592ed854af8cb0c7575101c97970149d3f2723b8660f60c47f0ac"
+EXPECTED_CANONICAL_SHA256 = "42faf0b2e3fa94f5ff77fcd5f635a832592ccad92e1d880e67dbae9d11dd6da0"
 
 
 def require(condition: bool, message: str) -> None:
@@ -113,6 +115,12 @@ def verify(record: dict) -> dict:
         require(peer["uid"] == uid and peer["hotkey"] == identities[uid], "validator identity mismatch")
         submitted = peer["submit_result"]
         require(submitted["success"] is True and submitted["extrinsic_id"] == tx, "submission mismatch")
+    # Bind the entire local fixture. Chain inclusion and manifest reconstruction
+    # are outside this check.
+    canonical = json.dumps(record, sort_keys=True, separators=(",", ":"),
+                           ensure_ascii=False, allow_nan=False).encode("utf-8")
+    require(hashlib.sha256(canonical).hexdigest() == EXPECTED_CANONICAL_SHA256,
+            "archive content mismatch")
     return {"scope": "archived receipt, no chain RPC", "netuid": 673, "epoch": 4,
             "verified_quicknet_round": target, "lead_seconds": publication - deadline,
             "evaluated_uids": sorted(eligible), "late_uids": sorted(set(observed) - eligible),

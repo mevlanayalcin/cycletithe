@@ -657,9 +657,6 @@ def score_epoch_deltas(
                 _penalize(ev)
                 rejected.append({"uid": ev.uid, "hotkey": ev.hotkey, "task_id": task_id, "reason": f"champion_{ch_reason}"})
                 continue
-        if paid_binaries is not None and ev.wasm_hash in paid_binaries:
-            rejected.append({"uid": ev.uid, "hotkey": ev.hotkey, "task_id": task_id, "reason": "previously_paid_binary"})
-            continue
         eligible.append(ev)
 
     # Sort chronologically by commit_block (then highest gain, then commit_hash) so an
@@ -677,23 +674,29 @@ def score_epoch_deltas(
         for ev in eligible:
             ev_gain_dec = _quant12(_dec(ev.mean_log_gain))
             raw_delta_dec = _quant12(_CONSENSUS_DEC_CTX.subtract(ev_gain_dec, running_frontier_dec))
-            if raw_delta_dec >= tick_dec:
-                if running_champion_costs is not None:
-                    intra_ok, _, _, intra_reason = compute_log_gain(
-                        running_champion_costs, ev.cand_costs, delta_floor=delta_floor
+            clears_tick = raw_delta_dec >= tick_dec
+            if clears_tick and running_champion_costs is not None:
+                intra_ok, _, _, intra_reason = compute_log_gain(
+                    running_champion_costs, ev.cand_costs, delta_floor=delta_floor
+                )
+                if not intra_ok:
+                    ev.no_regression_ok = False
+                    _penalize(ev)
+                    rejected.append(
+                        {
+                            "uid": ev.uid,
+                            "hotkey": ev.hotkey,
+                            "task_id": task_id,
+                            "reason": f"intra_epoch_champion_{intra_reason}",
+                        }
                     )
-                    if not intra_ok:
-                        ev.no_regression_ok = False
-                        _penalize(ev)
-                        rejected.append(
-                            {
-                                "uid": ev.uid,
-                                "hotkey": ev.hotkey,
-                                "task_id": task_id,
-                                "reason": f"intra_epoch_champion_{intra_reason}",
-                            }
-                        )
-                        continue
+                    continue
+            # A paid resubmission faces the same chronological comparisons,
+            # but it can never earn another advance or move the frontier.
+            if paid_binaries is not None and ev.wasm_hash in paid_binaries:
+                rejected.append({"uid": ev.uid, "hotkey": ev.hotkey, "task_id": task_id, "reason": "previously_paid_binary"})
+                continue
+            if clears_tick:
                 speedup_dec = _quant12(_CONSENSUS_DEC_CTX.exp(ev_gain_dec))
                 adv = FrontierAdvance(
                     epoch=epoch,

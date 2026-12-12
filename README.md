@@ -26,15 +26,15 @@ python3.12 -m venv .venv
 | Eligible vs late submissions | UIDs `1` and `3` evaluated, UID `4` excluded |
 | Two validator hotkeys | Both export UIDs `[0, 1, 3]` and SDK weights `[52296, 65535, 17531]` |
 
-The verifier checks the BLS signature cryptographically and tests the other fields for consistency with the archived run. It does not establish chain inclusion or replay the historical WASM evaluation. Both validator hotkeys ran on one host. [Execution details and transaction identifiers](docs/TESTNET_STATUS.md) document what was live. The new crash-recovery and credit-revocation rules are covered by local tests. Credits awarded in Finney Epochs 1–4 have no recorded binary binding and cannot be withdrawn by this rule.
+The verifier checks the BLS signature cryptographically and tests the other fields for consistency with the archived run. It does not establish chain inclusion or replay the historical WASM evaluation. Both validator hotkeys ran on one host. [Execution details and transaction identifiers](docs/TESTNET_STATUS.md) document what was live. The new crash-recovery and credit-revocation rules are covered by local tests. Credits awarded in Finney Epochs 1–4 have no recorded binary binding and cannot be withdrawn by this rule. The archive CLI checks a canonical SHA-256 of the complete Epoch 4 fixture and does not reconstruct the manifest digest. Epoch 5's two submitted records were produced by earlier software and used for read-only compatibility tests on DB copies, with no claim of public Epoch 5 inclusion evidence.
 
 ## Component Status
 
-The [14 offline verifier tests](tests/test_epoch4_evidence.py) check the two-block delay, agreement on rejection reasons and weights, and the signature for the expected round. They include records where both validators report the same incorrect reason.
+The [15 offline verifier tests](tests/test_epoch4_evidence.py) check the two-block delay, agreement on rejection reasons and weights, and the signature for the expected round. They include records where both validators report the same incorrect reason.
 
 | Component | Status | Scope / Verification |
 |---|---|---|
-| Core incentive, champion archive & hotkey-bound ledger (`cycletithe/scoring.py`) | `reproducible locally` | 28-digit IEEE-754 decimal consensus arithmetic (`1e-12` quantized, zero `libm`/Python-`sum` drift), locked per-advance `bounty_weight`, hotkey-keyed full 2-epoch cooldowns, lifetime-safe comment stripper, canonical largest-remainder & bit-exact `bittensor==11.3.8` `u16` wire weights (`tests/test_scoring.py`, 12 tests) |
+| Core incentive, champion archive & hotkey-bound ledger (`cycletithe/scoring.py`) | `reproducible locally` | 28-digit IEEE-754 decimal consensus arithmetic (`1e-12` quantized, zero `libm`/Python-`sum` drift), locked per-advance `bounty_weight`, hotkey-keyed full 2-epoch cooldowns, lifetime-safe comment stripper, canonical largest-remainder & bit-exact `bittensor==11.3.8` `u16` wire weights (`tests/test_scoring.py`, 13 tests) |
 | Isolated Rust→WASM sandbox & Wasmtime meter (`sandbox.py`, `meter.py`) | `reproducible locally` | Comment-stripped token and regex checks (`unsafe`, `env!`, `file!`, `include*!`, `mod x;`, `macro_rules!`, `#[global_allocator]`, lifetime-quote bypass fixed), `--remap-path-prefix` path-independent builds (verified identical SHA-256 across 2 directories), `RLIMIT_CPU`/`RLIMIT_AS`/`RLIMIT_FSIZE`, process-group `SIGKILL`, `CYCLETITHE_BUILD_WRAPPER` contract verified (`Dockerfile.compile-worker` shipped as host-untested blueprint; Docker daemon unavailable on testnet host), pinned `wasmtime==51.0.0` + `startup_ref_fuel_vector`, `unsafe extern "C"` ABI + pointer-bounds + code/data/initial-memory caps (`tests/test_meter_and_sandbox.py`, 12 tests) |
 | 5 Rust optimization & LLM inference tasks + Zen 5 vs Fuel benchmark (`scripts/measure_correlation.py`) | `reproducible locally` | Includes `int4_kv_cache_dequant` (**25.59x** vs reference on native Zen 5 via algebraic zero-point hoisting & deinterleaved query lanes); `fuel_pearson=0.8677`, `paid_cost_pearson=0.8345`, `per_task_sel=5/5`, `15/15` adversaries rejected |
 | 10-epoch adversarial simulation & synthetic SN83 comparator (`cycletithe/sim/adversarial_sim.py`) | `reproducible locally` | Deterministic SHA-verified JSON replay (CI checks against committed receipt); real comment-obfuscated Sybil clones earn `0.0000` vs `97.62%` (`20.5/21`) in synthetic SN83 comparator (`tests/test_adversarial_sim.py`, 1 test) |
@@ -60,7 +60,7 @@ CycleTithe addresses these failure modes at the mechanism layer:
 
 ## Measured Fuel / Paid-Cost vs AMD EPYC Zen 5 Native Results (`reproducible locally`)
 
-Measured via `scripts/measure_correlation.py` (`wasmtime 51.0.0` single-budget execution vs native `rustc 1.100.1 -C target-cpu=native` median of 80 runs after 10 warmup iterations on the generated 12-sample batch — speedups are relative to each task's reference kernel):
+The timings below come from the [committed benchmark](docs/benchmarks/fuel_wallclock_correlation.json). Native timings vary with machine load. Measured via `scripts/measure_correlation.py` (`wasmtime 51.0.0` single-budget execution vs native `rustc 1.100.1 -C target-cpu=native` median of 80 runs after 10 warmup iterations on the generated 12-sample batch — speedups are relative to each task's reference kernel):
 
 | Task (`bounty_weight`) | Variant | Fuel Speedup | Zen 5 Native Speedup | Paid Mean Log Gain | Min Sample Gain |
 |---|---|---:|---:|---:|---:|
@@ -88,7 +88,7 @@ Measured via `scripts/measure_correlation.py` (`wasmtime 51.0.0` single-budget e
 rustup target add wasm32-wasip1 --toolchain 1.100.1
 python -m venv .venv && .venv/bin/pip install -e . pytest
 
-# 2. Run full test suite (83 unit, WASM sandbox/meter, P0/P1 consensus/security, sim, web tests)
+# 2. Run full test suite (85 unit, WASM sandbox/meter, P0/P1 consensus/security, sim, web tests)
 PYTHONPATH=. .venv/bin/pytest -v
 
 # 3. Reproduce 10-epoch adversarial simulation & compare SHA-256 with committed receipt
