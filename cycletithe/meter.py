@@ -12,6 +12,9 @@ import wasmtime
 
 from cycletithe.scoring import TaskContract, compute_cost
 
+MAX_WASM_STACK_BYTES = 256 * 1024
+MAX_TABLE_ELEMENTS = 2048
+
 ALLOWED_WASI_IMPORTS: frozenset[tuple[str, str]] = frozenset({
     ("wasi_snapshot_preview1", "environ_get"),
     ("wasi_snapshot_preview1", "environ_sizes_get"),
@@ -90,7 +93,18 @@ def inspect_wasm_binary(
         sec_end = pos + sec_len
         if sec_end > len(wasm_bytes):
             raise MeterError("truncated_wasm_section")
-        if sec_id == 5:  # WASM Memory section
+        if sec_id == 4:  # Single conventional Rust function table.
+            count, cursor = _read_uleb128(wasm_bytes, pos)
+            if count > 1:
+                raise MeterError("too_many_tables")
+            if count:
+                if cursor >= sec_end or wasm_bytes[cursor] != 0x70:
+                    raise MeterError("unsupported_table_type")
+                flags, cursor = _read_uleb128(wasm_bytes, cursor + 1)
+                initial, cursor = _read_uleb128(wasm_bytes, cursor)
+                if flags not in (0, 1) or initial > MAX_TABLE_ELEMENTS:
+                    raise MeterError("invalid_initial_table")
+        elif sec_id == 5:  # WASM Memory section
             mpos = pos
             mem_count, mpos = _read_uleb128(wasm_bytes, mpos)
             for _ in range(mem_count):
@@ -122,6 +136,13 @@ def create_deterministic_engine() -> wasmtime.Engine:
     """Create a pinned Wasmtime Engine with fuel metering and deterministic semantics."""
     cfg = wasmtime.Config()
     cfg.consume_fuel = True
+    cfg.max_wasm_stack = MAX_WASM_STACK_BYTES
+    cfg.wasm_multi_memory = False
+    cfg.wasm_memory64 = False
+    cfg.wasm_gc = False
+    cfg.wasm_function_references = False
+    cfg.wasm_exceptions = False
+    cfg.wasm_stack_switching = False
     cfg.cranelift_nan_canonicalization = True
     cfg.wasm_threads = False
     cfg.wasm_relaxed_simd = False
@@ -136,6 +157,9 @@ def _make_stubbed_linker(engine: wasmtime.Engine) -> wasmtime.Linker:
 
     def env_sizes_get(caller: wasmtime.Caller, count_ptr: int, buf_size_ptr: int) -> int:
         mem = caller["memory"]
+        size = mem.data_len(caller)
+        if any(ptr < 0 or ptr + 4 > size for ptr in (count_ptr, buf_size_ptr)):
+            raise GuestExecutionError("invalid_wasi_output_bounds")
         mem.write(caller, b"\x00\x00\x00\x00", count_ptr)
         mem.write(caller, b"\x00\x00\x00\x00", buf_size_ptr)
         return 0
@@ -182,6 +206,14 @@ class DeterministicWasmMeter:
             max_wasm_bytes=max_wasm_bytes,
             max_data_segment_bytes=max_data_segment_bytes,
         )
+        # WasmtimeError from validation means invalid or unsupported guest
+        # bytes. A JIT failure *after* validation is not proof of misconduct.
+        try:
+            wasmtime.Module.validate(self.engine, wasm_bytes)
+        except wasmtime.WasmtimeError as exc:
+            raise MeterError("invalid_wasm_module") from exc
+        except Exception as exc:
+            raise MeterInfraError("wasm_validation_failed") from exc
         try:
             mod = wasmtime.Module(self.engine, wasm_bytes)
         except Exception as exc:
@@ -192,7 +224,25 @@ class DeterministicWasmMeter:
         if disallowed:
             raise MeterError(f"disallowed_imports:{sorted(disallowed)}")
 
+        # Reject bad guest import signatures before invoking any host callback.
+        i32, i64 = wasmtime.ValType.i32(), wasmtime.ValType.i64()
+        signatures = {
+            "environ_sizes_get": ([i32, i32], [i32]),
+            "environ_get": ([i32, i32], [i32]),
+            "clock_time_get": ([i32, i64, i32], [i32]),
+            "random_get": ([i32, i32], [i32]),
+            "fd_write": ([i32] * 4, [i32]),
+            "proc_exit": ([i32], []),
+        }
+        for imp in mod.imports:
+            ty = imp.type
+            if not isinstance(ty, wasmtime.FuncType) or (list(ty.params), list(ty.results)) != signatures[imp.name]:
+                raise MeterError("invalid_wasi_signature")
+
         export_map = {exp.name: exp.type for exp in mod.exports}
+        init = export_map.get("_initialize")
+        if init is not None and (not isinstance(init, wasmtime.FuncType) or init.params or init.results):
+            raise MeterError("invalid_export_signature:_initialize")
         for req in ("memory", "alloc", "run"):
             if req not in export_map:
                 raise MeterError(f"missing_export:{req}")
@@ -200,7 +250,6 @@ class DeterministicWasmMeter:
             raise MeterError("invalid_export_type:memory")
         alloc_ty = export_map["alloc"]
         run_ty = export_map["run"]
-        i32 = wasmtime.ValType.i32()
         if not isinstance(alloc_ty, wasmtime.FuncType) or list(alloc_ty.params) != [i32] or list(alloc_ty.results) != [i32]:
             raise MeterError("invalid_export_signature:alloc")
         if not isinstance(run_ty, wasmtime.FuncType) or list(run_ty.params) != [i32, i32, i32, i32] or list(run_ty.results) != [i32]:
@@ -218,8 +267,10 @@ class DeterministicWasmMeter:
         beta_memory_grow: int = 4096,
     ) -> WasmRunStats:
         """Instantiate fresh guest per sample so zero state leaks between inputs."""
+        if any(exp.name == "memory" and exp.type.limits.min * 65536 > max_memory_bytes for exp in mod.exports):
+            raise GuestExecutionError("initial_memory_over_budget")
         store = wasmtime.Store(self.engine)
-        store.set_limits(memory_size=max_memory_bytes, table_elements=2048, instances=1, tables=1, memories=1)
+        store.set_limits(memory_size=max_memory_bytes, table_elements=MAX_TABLE_ELEMENTS, instances=1, tables=1, memories=1)
         store.set_fuel(fuel_cap)
 
         try:
@@ -252,6 +303,8 @@ class DeterministicWasmMeter:
             raise
         except wasmtime.Trap as exc:
             code = exc.trap_code
+            if code == wasmtime.TrapCode.STACK_OVERFLOW:
+                raise GuestExecutionError("wasm_stack_overflow") from exc
             if code == wasmtime.TrapCode.OUT_OF_FUEL:
                 raise GuestExecutionError("fuel_cap_exceeded") from exc
             if code == wasmtime.TrapCode.MEMORY_OUT_OF_BOUNDS:
@@ -263,7 +316,7 @@ class DeterministicWasmMeter:
                 wasmtime.TrapCode.BAD_SIGNATURE,
             ):
                 raise GuestExecutionError(f"wasm_trap:{code.name}") from exc
-            # Interrupts, host stack exhaustion and unknown trap codes are
+            # Interrupts and unknown trap codes are
             # inconclusive. Never classify them using the text of an exception.
             raise MeterInfraError("unclassified_wasmtime_trap") from exc
         except Exception as exc:

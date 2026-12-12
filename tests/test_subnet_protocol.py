@@ -6814,3 +6814,67 @@ def test_signed_failure_codes_from_real_wasm_and_scoring(tmp_path):
         assert diagnostic["evaluations"] == [{"reject_reason": "wasm_trap"}]
         assert [r["reason"] for r in diagnostic["rejections"]] == [
             "cooldown_active", "previously_paid_binary", "wasm_trap", "tail_regression"]
+
+
+def test_guest_stack_limit_seals_on_both_peers_and_removes_later_failed_champion(tmp_path):
+    from cycletithe.meter import GuestFailure
+    from cycletithe.scoring import derive_epoch_seed
+
+    task = "rle_delta_codec"
+    chain = CycleTitheChainClient(network="test", netuid=673, offline=True)
+    keys = {0: "burn", 1: "candidate", 2: "champion"}
+    cfg = dict(chain=chain, cache_dir=tmp_path / "cache")
+    peers = [CycleTitheValidator(**cfg, db_path=tmp_path / name) for name in ("a.db", "b.db")]
+    spec = peers[0].tasks[task]
+    beacons = [fetch_drand_beacon(offline=True, epoch_hint=e) for e in (1, 2)]
+    batches = [spec.generate_inputs(derive_epoch_seed(b["signature"], task), 12) for b in beacons]
+    heads = [{int.from_bytes(x[:8], "little") for x in batch} for batch in batches]
+    marker = min(heads[1] - heads[0])
+    # A finite non-tail-recursive calculation. The second version only runs
+    # this calculation on a sample present in the second epoch.
+    nested = """
+#[inline(never)]
+fn nested(n: u32) -> u32 {
+    if n == 0 { return 1; }
+    let prev = std::hint::black_box(nested(n - 1));
+    (prev ^ n).rotate_left(1)
+}
+"""
+    source = (spec.task_dir / "miners/honest_v1.rs").read_text()
+    reveals = {}
+    for uid, condition in ((1, "true"), (2, f"cur as u64 == {marker}u64")):
+        kernel = nested + source.replace(
+            "let mut pos = 8usize;",
+            f"if {condition} {{ out.push(nested(65536) as u8); }} let mut pos = 8usize;",
+        )
+        miner = CycleTitheMiner(uid=uid, hotkey=keys[uid], chain=chain, strategy="copier", cache_dir=cfg["cache_dir"])
+        commit, reveal = miner.prepare_and_commit(task, epoch=1, salt=str(uid), commit_block=100 + uid,
+                                                  copied_kernel=kernel.encode())
+        reveals[commit.commit_hash] = reveal
+
+    def run(peer, epoch):
+        return peer.run_epoch(epoch=epoch, drand_beacon=beacons[epoch-1], active_uids=list(keys),
+                              active_hotkeys=keys, reveals=reveals if epoch == 1 else {}, dry_run=True)
+
+    first = [run(peer, 1) for peer in peers]
+    assert first[0]["epoch_manifest_digest"] == first[1]["epoch_manifest_digest"]
+    for peer, receipt in zip(peers, first):
+        assert peer._load_sealed_epoch(1) is not None
+        assert {r["uid"]: r["reason"] for r in receipt["rejections"]} == {1: "wasm_stack_overflow"}
+        assert peer.hotkey_cooldowns[task][keys[1]] == 3
+        assert receipt["weights"]["2"] > 0
+        sha = receipt["advances"][0]["wasm_sha256"]
+        wasm = dict(peer.champion_archive[task])[sha]
+        err = peer.meter.evaluate_candidate(peer.ref_wasm[task], wasm, batches[1], contract=spec.contract)[-1]
+        assert isinstance(err, GuestFailure) and err == "wasm_stack_overflow"
+
+    second = [run(peer, 2) for peer in peers]
+    assert second[0]["epoch_manifest_digest"] == second[1]["epoch_manifest_digest"]
+    for peer, receipt in zip(peers, second):
+        assert receipt["weights"]["2"] == 0
+        assert receipt["manifest_body"]["revoked_wasm"] == [[task, sha]]
+        restarted = CycleTitheValidator(**cfg, db_path=peer.db_path)
+        assert restarted._load_sealed_epoch(2)[0]["weights"] == receipt["weights"]
+        assert restarted.history_advances == peer.history_advances == []
+        assert sha not in dict(restarted.champion_archive[task])
+        assert sha in restarted.paid_binaries[task]

@@ -619,3 +619,30 @@ def test_nested_macro_imports_and_wildcards() -> None:
         with pytest.raises(SandboxSecurityError):
             validate_kernel_source(declaration + b'pub fn solve(_: &[u8], out: &mut Vec<u8>) {out.extend_from_slice(e!("HOME").as_bytes());}')
     validate_kernel_source(b"use{core::{cmp::min as minimum}};")
+
+
+def test_module_validation_distinguishes_guest_limits_and_host_jit_errors(monkeypatch):
+    import wasmtime
+    from cycletithe.meter import MeterInfraError
+
+    meter = DeterministicWasmMeter()
+    good = wasmtime.wat2wasm("""(module
+      (memory (export "memory") 2)
+      (func (export "alloc") (param i32) (result i32) i32.const 16)
+      (func (export "run") (param i32 i32 i32 i32) (result i32) i32.const 0))""")
+    result = meter.evaluate_candidate(good, b"\0asm\1\0\0\0\1\1\xff", [b"x"])
+    assert result[0] is False and result[-1] == "invalid_wasm_module"
+    for wat, code in (
+        ('(module (table 2049 funcref))', 'invalid_initial_table'),
+        ('(module (import "wasi_snapshot_preview1" "fd_write" (func)))', 'invalid_wasi_signature'),
+        ('(module (func (export "_initialize") (param i32)))', 'invalid_export_signature'),
+    ):
+        with pytest.raises(MeterError, match=code):
+            meter.load_and_validate(wasmtime.wat2wasm(wat))
+
+    def fail_jit(*args, **kwargs):
+        raise wasmtime.WasmtimeError("memory_trap: unrelated host diagnostic")
+
+    monkeypatch.setattr(wasmtime.Module, "__init__", fail_jit)
+    with pytest.raises(MeterInfraError, match="wasm_module_compilation_failed"):
+        meter.load_and_validate(good)
