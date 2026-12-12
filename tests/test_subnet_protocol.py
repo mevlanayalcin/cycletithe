@@ -6651,6 +6651,118 @@ def test_r30_authenticated_journal_unified_recovery_commit_policy_ledger_monoton
     assert len(res_lin["advances"]) == 1 and res_lin["advances"][0]["uid"] == 1
 
 
+def test_paid_binary_guest_failure_revokes_credit_archived_and_evicted(tmp_path, monkeypatch):
+    from cycletithe.scoring import derive_epoch_seed
+    from cycletithe.subnet import validator as validator_module
+
+    monkeypatch.setattr(validator_module, "MAX_CHAMPION_ARCHIVE_SIZE", 1)
+    task = "rle_delta_codec"
+    keys = {0: "burn", 1: "a", 2: "b", 3: "c"}
+
+    def first_words(spec, epoch):
+        sig = fetch_drand_beacon(offline=True, epoch_hint=epoch)["signature"]
+        return [int.from_bytes(x[:8], "little") for x in spec.generate_inputs(derive_epoch_seed(sig, task), 12)]
+
+    for mode in ("archived", "evicted"):
+        chain = CycleTitheChainClient(network="test", netuid=1, offline=True)
+        cache = tmp_path / f"cache_{mode}"
+        config = dict(chain=chain, db_path=tmp_path / f"credits_{mode}.db", cache_dir=cache)
+        validator = CycleTitheValidator(**config)
+        spec = validator.tasks[task]
+        marker = next(w for w in first_words(spec, 3) if w not in first_words(spec, 1) and w not in first_words(spec, 2))
+        candidate = (spec.task_dir / "miners/honest_v1.rs").read_text().replace(
+            "let mut pos = 8usize;", f"if cur as u64 == {marker}u64 {{ return; }} let mut pos = 8usize;"
+        ).encode()
+
+        miner1 = CycleTitheMiner(uid=1, hotkey=keys[1], chain=chain, strategy="copier", cache_dir=cache)
+        commit1, reveal1 = miner1.prepare_and_commit(task, epoch=1, salt="s1", commit_block=100, copied_kernel=candidate)
+        result1 = validator.run_epoch(
+            epoch=1, drand_beacon=fetch_drand_beacon(offline=True, epoch_hint=1),
+            active_uids=list(keys), active_hotkeys=keys, reveals={commit1.commit_hash: reveal1}, dry_run=True,
+        )
+        sha = result1["advances"][0]["wasm_sha256"]
+        assert result1["weights"]["1"] > 0
+        assert sha in validator.paid_binaries[task]
+
+        if mode == "archived":
+            miner2 = CycleTitheMiner(uid=3, hotkey=keys[3], chain=chain, strategy="copier", cache_dir=cache)
+            commit2, reveal2 = miner2.prepare_and_commit(task, epoch=2, salt="s2", commit_block=200, copied_kernel=candidate)
+        else:
+            miner2 = CycleTitheMiner(uid=2, hotkey=keys[2], chain=chain, strategy="honest_v2", cache_dir=cache)
+            commit2, reveal2 = miner2.prepare_and_commit(task, epoch=2, salt="s2", commit_block=200)
+        if mode == "archived":
+            import pytest
+            from cycletithe.meter import GuestFailure, MeterInfraError
+
+            original_evaluate = validator.meter.evaluate_candidate
+            paid_wasm = dict(validator.champion_archive[task])[sha]
+            calls = 0
+
+            def conflicting_evaluate(*args, **kwargs):
+                nonlocal calls
+                outcome = original_evaluate(*args, **kwargs)
+                if args[1] != paid_wasm:
+                    return outcome
+                calls += 1
+                if calls == 2:
+                    return (False,) + tuple(outcome[1:-1]) + (GuestFailure("parity_mismatch"),)
+                return outcome
+
+            with monkeypatch.context() as mp:
+                mp.setattr(validator.meter, "evaluate_candidate", conflicting_evaluate)
+                with pytest.raises(MeterInfraError, match="inconsistent_binary_recheck"):
+                    validator.run_epoch(
+                        epoch=2, drand_beacon=fetch_drand_beacon(offline=True, epoch_hint=2),
+                        active_uids=list(keys), active_hotkeys=keys, reveals={commit2.commit_hash: reveal2}, dry_run=True,
+                    )
+            assert calls == 2
+            assert validator._load_sealed_epoch(2) is None
+            assert [a.wasm_sha256 for a in validator.history_advances] == [sha]
+            assert sha in validator.paid_binaries[task]
+
+        result2 = validator.run_epoch(
+            epoch=2, drand_beacon=fetch_drand_beacon(offline=True, epoch_hint=2),
+            active_uids=list(keys), active_hotkeys=keys, reveals={commit2.commit_hash: reveal2}, dry_run=True,
+        )
+        assert result2["weights"]["1"] > 0
+        assert result2["manifest_body"]["revoked_wasm"] == []
+        assert result2["weights"]["3"] == 0
+        assert sha in validator.paid_binaries[task]
+        if mode == "archived":
+            assert result2["advances"] == []
+            assert result2["rejections"][0]["reason"] == "previously_paid_binary"
+            assert keys[3] not in result2["manifest_body"]["hotkey_cooldowns"][task]
+        else:
+            assert result2["weights"]["2"] > 0
+
+        restarted = CycleTitheValidator(**config)
+        assert sha in restarted.paid_binaries[task]
+        assert (sha in dict(restarted.champion_archive[task])) == (mode == "archived")
+
+        miner3 = CycleTitheMiner(uid=3, hotkey=keys[3], chain=chain, strategy="copier", cache_dir=cache)
+        commit3, reveal3 = miner3.prepare_and_commit(task, epoch=3, salt="s3", commit_block=300, copied_kernel=candidate)
+        result3 = restarted.run_epoch(
+            epoch=3, drand_beacon=fetch_drand_beacon(offline=True, epoch_hint=3),
+            active_uids=list(keys), active_hotkeys=keys, reveals={commit3.commit_hash: reveal3}, dry_run=True,
+        )
+        assert result3["weights"]["1"] == 0
+        assert result3["weights"]["3"] == 0
+        assert result3["advances"] == []
+        assert result3["rejections"][0]["reason"] == "parity_mismatch"
+        assert result3["manifest_body"]["revoked_wasm"] == [[task, sha]]
+        assert result3["manifest_body"]["hotkey_cooldowns"][task][keys[3]] == 5
+        assert sha in restarted.paid_binaries[task]
+
+        final = CycleTitheValidator(**config)
+        assert sha in final.paid_binaries[task]
+        assert sha not in dict(final.champion_archive[task])
+        assert all(a.wasm_sha256 != sha for a in final.history_advances)
+        assert final.hotkey_cooldowns[task][keys[3]] == 5
+        sealed = final._load_sealed_epoch(3)[0]
+        assert sealed["manifest_body"]["revoked_wasm"] == [[task, sha]]
+        assert sealed["weights"] == result3["weights"]
+
+
 def test_revoked_champion_loses_credit_after_restart(tmp_path, monkeypatch):
     import hashlib
     import pytest

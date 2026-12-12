@@ -55,23 +55,53 @@ def verify(record: dict) -> dict:
             eligible.add(uid)
         else:
             require(c["onchain_block"] > end, "unexpected early commitment")
+            if uid == 4:
+                require(c["onchain_block"] == end + 2, "late uid 4 block mismatch")
     require(set(observed) == {1, 3, 4} and eligible == {1, 3}, "window membership changed")
     probe = record["pre_deadline_425_probe"]
     require(probe["commit_hash"] == observed[1] and probe["status_code"] == 425
             and probe["deadline_block"] == end and start <= probe["observed_finalized_block"] < end,
             "inconsistent pre-deadline lock probe")
     evaluations = record["evaluations"]
+    require(len({e["uid"] for e in evaluations}) == len(evaluations), "duplicate evaluation")
     require(len(evaluations) == len(eligible) and {e["uid"] for e in evaluations} == eligible,
             "missing or late evaluation")
+    reasons = {}
     for row in evaluations:
-        require(row["hotkey"] == identities[row["uid"]] and row["commit_hash"] == observed[row["uid"]]
+        uid = row["uid"]
+        require(row["hotkey"] == identities[uid] and row["commit_hash"] == observed[uid]
                 and row["task_id"] == "int4_kv_cache_dequant" and row["accepted_gate"] == 0,
                 "evaluation mismatch")
+        require(row["parity_ok"] == 1, "parity failure")
+        require(isinstance(row["reject_reason"], str) and row["reject_reason"], "missing reject reason")
+        reasons[uid] = row["reject_reason"]
+    require(reasons == {
+        1: "champion_tail_regression:-0.1304<-0.02",
+        3: "below_frontier_or_tick(gain=1.57210,frontier=1.57215)",
+    }, "unexpected rejection reason")
 
     first, second = record["validator_owner"], record["validator_val1"]
     require(record["epoch_manifest_digest"] == MANIFEST, "wrong archived manifest digest")
+    consensus = record["dual_validator_consensus"]
+    require(set(consensus) == {
+        "cost_matrix_identical", "weights_identical", "u16_weights_identical",
+        "manifest_digest_identical", "advances_identical", "w_burn_identical",
+        "adversary_uid4_zero_weight", "honest_uid1_positive_weight",
+        "honest_uid3_positive_weight",
+    }, "unexpected consensus keys")
+    require(all(flag is True for flag in consensus.values()), "consensus flag not true")
     for key in ("epoch_manifest_digest", "weights", "u16_weights", "w_burn", "advances", "rejections"):
         require(first[key] == second[key], f"validator disagreement on {key}")
+    for peer in (first, second):
+        rows = peer["rejections"]
+        require(len({r["uid"] for r in rows}) == len(rows), "duplicate rejection")
+        require(len(rows) == len(eligible), "missing or extra rejection")
+        require({r["uid"] for r in rows} == eligible, "rejection uid mismatch")
+        for r in rows:
+            uid = r["uid"]
+            require(r["hotkey"] == identities[uid] and r["task_id"] == "int4_kv_cache_dequant",
+                    "rejection identity mismatch")
+            require(r["reason"] == reasons[uid], "rejection reason mismatch")
     require(first["epoch_manifest_digest"] == MANIFEST and not first["advances"], "unexpected rewards")
     require(first["weights"] == {"0": 0.386341, "1": 0.484149, "2": 0.0, "3": 0.12951, "4": 0.0},
             "wrong archived weights")

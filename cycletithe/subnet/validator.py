@@ -3905,6 +3905,16 @@ class CycleTitheValidator:
 
         credited = {(a.task_id, a.wasm_sha256) for a in work_history if a.wasm_sha256}
         revoked: set[tuple[str, str]] = set()
+        # Defensive consistency guard: (tid, sha) -> last observed pass/fail.
+        recheck_status: dict[tuple[str, str], bool] = {}
+
+        def _record_recheck(tid: str, sha: str, passed: bool) -> None:
+            key = (tid, sha)
+            prev = recheck_status.get(key)
+            if prev is not None and prev != passed:
+                raise MeterInfraError("inconsistent_binary_recheck")
+            recheck_status[key] = passed
+
         # Phase 2 & 4a: Generate Drand-seeded inputs, evaluate reference once, and re-meter champion archive
         for tid, tspec in self.tasks.items():
             seed = derive_epoch_seed(sig_hex, tid, strict_hex=strict_sig)
@@ -3931,11 +3941,13 @@ class CycleTitheValidator:
                 if not ch_ok or ch_err is not None:
                     if not isinstance(ch_err, GuestFailure):
                         raise MeterInfraError("inconclusive_champion_recheck")
+                    _record_recheck(tid, sha, False)
                     # Legacy archive membership alone is not proof of credit.
                     if sha in work_paid_binaries[tid] and (tid, sha) in credited:
                         revoked.add((tid, sha))
                     continue
                 if ch_ok and ch_err is None:
+                    _record_recheck(tid, sha, True)
                     valid_archive.append((sha, ch_wasm))
                     _, ch_mg, _, _ = compute_log_gain(ch_rc, ch_cc, delta_floor=self.delta_floor)
                     if ch_mg > best_gain:
@@ -4176,9 +4188,17 @@ class CycleTitheValidator:
                 contract=tspec.contract,
                 ref_stats=ref_stats_by_task[c.task_id],
             )
+            cand_sha = hashlib.sha256(cand_wasm).hexdigest()
+            _record_recheck(c.task_id, cand_sha, bool(ok and err is None))
             mean_g = 0.0
             min_g = 0.0
             gate_ok = False
+            # A typed guest fault on a previously paid, actively credited binary
+            # revokes that bound advance exactly once. Host errors, legacy unbound
+            # awards and ordinary eviction never revoke.
+            if isinstance(err, GuestFailure):
+                if cand_sha in work_paid_binaries[c.task_id] and (c.task_id, cand_sha) in credited:
+                    revoked.add((c.task_id, cand_sha))
             # A trap can carry paths, runtime-specific backtraces and instance IDs.
             # Keep only the outcome code before either scoring or receipt export.
             if err:
@@ -4195,7 +4215,7 @@ class CycleTitheValidator:
                 commit_block=c.commit_block,
                 commit_hash=c.commit_hash,
                 artifact_hash=fingerprint_artifact(patch_bytes),
-                wasm_hash=hashlib.sha256(cand_wasm).hexdigest(),
+                wasm_hash=cand_sha,
                 parity_ok=bool(ok and err is None),
                 ref_costs=list(rc),
                 cand_costs=list(cc),
@@ -4242,20 +4262,7 @@ class CycleTitheValidator:
         epoch_advances: list[FrontierAdvance] = []
         epoch_rejections: list[dict[str, Any]] = list(pre_rejections)
         for tid, tspec in self.tasks.items():
-            eligible_evals: list[MinerEvalResult] = []
-            paid_rejects: list[dict[str, Any]] = []
-            for ev in evals_by_task[tid]:
-                if ev.wasm_hash in work_paid_binaries[tid]:
-                    paid_rejects.append(
-                        {"uid": ev.uid, "hotkey": ev.hotkey, "task_id": tid, "reason": "previously_paid_binary"}
-                    )
-                    row_d = eval_row_by_key.get((tid, ev.commit_hash))
-                    if row_d is not None:
-                        row_d["accepted_gate"] = 0
-                        row_d["reject_reason"] = "previously_paid_binary"
-                    terminal_seen_this_epoch[ev.commit_hash] = (tid, ev.hotkey, "previously_paid_binary")
-                else:
-                    eligible_evals.append(ev)
+            eligible_evals: list[MinerEvalResult] = list(evals_by_task[tid])
 
             new_f, advs, rej, _ = score_epoch_deltas(
                 prior_frontier=work_prior_frontiers[tid],
@@ -4268,8 +4275,8 @@ class CycleTitheValidator:
                 hotkey_cooldowns=work_hotkey_cd[tid],
                 task_bounty_weight=tspec.bounty_weight,
                 burn_uid=self.burn_uid,
+                paid_binaries=work_paid_binaries[tid],
             )
-            rej = paid_rejects + rej
             work_prior_frontiers[tid] = new_f
             # Sync final adjudicated outcomes back onto eval_rows
             adv_hashes = {a.commit_hash for a in advs}

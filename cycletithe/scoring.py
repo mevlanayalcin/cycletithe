@@ -594,12 +594,19 @@ def score_epoch_deltas(
     hotkey_cooldowns: dict[str, int] | None = None,
     task_bounty_weight: float | None = None,
     burn_uid: int | None = None,
+    paid_binaries: set[str] | None = None,
 ) -> tuple[float, list[FrontierAdvance], list[dict[str, Any]], dict[int, int]]:
     """Award telescoping marginal frontier deltas; clones and ties earn zero after first.
 
     Supports both legacy UID-keyed `cooldowns` and hotkey-keyed `hotkey_cooldowns`
     (mapping `hotkey -> blocked_through_epoch`, mutated in-place if passed) so penalties
     last full `cooldown_epochs` subsequent epochs and never transfer across UID reassignment.
+
+    When `paid_binaries` is provided, any eval whose `wasm_hash` is already in that
+    set is rejected as `previously_paid_binary` *after* the deterministic validation
+    gates (parity, tail regression, champion regression) so that a resubmitted paid
+    binary that fails deterministically still triggers the same cooldown and signed
+    reason as a fresh candidate. Passing duplicates are excluded without advancing.
 
     Returns (new_frontier, advances, rejected_records, updated_uid_cooldowns).
     """
@@ -650,6 +657,9 @@ def score_epoch_deltas(
                 _penalize(ev)
                 rejected.append({"uid": ev.uid, "hotkey": ev.hotkey, "task_id": task_id, "reason": f"champion_{ch_reason}"})
                 continue
+        if paid_binaries is not None and ev.wasm_hash in paid_binaries:
+            rejected.append({"uid": ev.uid, "hotkey": ev.hotkey, "task_id": task_id, "reason": "previously_paid_binary"})
+            continue
         eligible.append(ev)
 
     # Sort chronologically by commit_block (then highest gain, then commit_hash) so an

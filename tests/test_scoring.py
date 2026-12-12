@@ -33,6 +33,32 @@ def _eval(uid: int, gain_ratio: float, block: int, artifact_hash: str = "art1", 
     )
 
 
+def test_score_epoch_deltas_rejection_codes_and_cooldowns() -> None:
+    slow = _eval(1, 0.5, 10, artifact_hash="slow")
+    champ = _eval(2, 2.0, 11, artifact_hash="champ")
+    champ.champion_costs = [100, 200, 300, 400]
+    dup = _eval(3, 4.0, 12, artifact_hash="dup")
+    paid = {slow.wasm_hash, champ.wasm_hash, dup.wasm_hash}
+    hotkey_cooldowns: dict[str, int] = {}
+    frontier, advances, rejected, cd = score_epoch_deltas(
+        1.0,
+        [slow, champ, dup],
+        epoch=1,
+        task_id="int8_quant_dot",
+        cooldown_epochs=2,
+        hotkey_cooldowns=hotkey_cooldowns,
+        paid_binaries=paid,
+    )
+    assert advances == []
+    assert frontier == 1.0
+    assert cd == {1: 2, 2: 2}
+    assert hotkey_cooldowns == {"hk_1": 3, "hk_2": 3}
+    reasons = {r["uid"]: r["reason"] for r in rejected}
+    assert reasons[1].startswith("tail_regression")
+    assert reasons[2].startswith("champion_tail_regression")
+    assert reasons[3] == "previously_paid_binary"
+
+
 def test_commitment_binding_and_seed() -> None:
     patch = b"pub fn solve() {}"
     salt = b"secret_salt"
