@@ -7217,3 +7217,67 @@ fn nested(n: u32) -> u32 {
         assert restarted.history_advances == peer.history_advances == []
         assert sha not in dict(restarted.champion_archive[task])
         assert sha in restarted.paid_binaries[task]
+
+
+def test_submitted_history_epoch6_pair_read_only(tmp_path, monkeypatch):
+    import hashlib
+    import json
+    import sqlite3
+
+    import pytest
+    from cycletithe.subnet import history as history_mod
+    from cycletithe.subnet.validator import _hash_manifest_body
+    from scripts import run_live_testnet_round as runner
+    from scripts import sync_scheduled_epoch as sync
+
+    body5 = {"epoch": 5, "commit_start_block": 100, "deadline_block": 110, "execution_mode": "live", "netuid": 673}
+    body6 = {"epoch": 6, "commit_start_block": 120, "deadline_block": 130, "execution_mode": "live", "netuid": 673}
+
+    def make_rec(body, hotkey):
+        return json.dumps({
+            "manifest_body": body, "epoch_manifest_digest": _hash_manifest_body(body),
+            "commit_start_block": body["commit_start_block"], "deadline_block": body["deadline_block"],
+            "validator_hotkey": hotkey, "submit_result": {"success": True},
+        }, sort_keys=True)
+
+    r5_o, r5_v = make_rec(body5, "owner"), make_rec(body5, "peer")
+    r6_o, r6_v = make_rec(body6, "owner"), make_rec(body6, "peer")
+    monkeypatch.setattr(history_mod, "_SUBMITTED_V1_RECEIPT_HASHES", frozenset(hashlib.sha256(r.encode()).hexdigest() for r in (r5_o, r5_v)))
+    monkeypatch.setattr(history_mod, "_SUBMITTED_V1_EPOCH6_RECEIPT_HASHES", frozenset(hashlib.sha256(r.encode()).hexdigest() for r in (r6_o, r6_v)))
+
+    def make_db(name, hotkey, rows):
+        p = tmp_path / name
+        with sqlite3.connect(p) as conn:
+            conn.execute("CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT)")
+            conn.execute("CREATE TABLE epochs (epoch INTEGER PRIMARY KEY, submission_status TEXT, receipt_json TEXT, deadline_block INTEGER)")
+            conn.executemany("INSERT INTO meta VALUES (?, ?)", [
+                ("network", "test"), ("netuid", "673"), ("execution_mode", "live"),
+                ("validator_hotkey", hotkey), ("legacy_manifest_cutoff_epoch", "0"),
+            ])
+            conn.executemany("INSERT INTO epochs VALUES (?, ?, ?, ?)", rows)
+        return p
+
+    owner = make_db("val_owner_live.db", "owner", [(5, "submitted", r5_o, 110), (6, "submitted", r6_o, 130)])
+    peer = make_db("val_val1_live.db", "peer", [(5, "submitted", r5_v, 110), (6, "submitted", r6_v, 130)])
+    assert sync._reconcile_target_epoch(owner, peer) == (7, False, None)
+    assert runner.reconcile_runner_window_evidence(
+        tmp_path, 7, expected_network="test", expected_netuid=673,
+        expected_hotkeys={"val_owner_live.db": "owner", "val_val1_live.db": "peer"},
+    ) == (False, None, None)
+    # Single-peer Epoch 6 pinned receipt without matching peer fails closed
+    bad_peer = make_db("bad_peer.db", "peer", [(5, "submitted", r5_v, 110)])
+    with pytest.raises(RuntimeError, match="submitted_v1_history_peer_mismatch"):
+        sync._reconcile_target_epoch(owner, bad_peer)
+    # Epoch 6 pinned history cannot be reopened as a runner recovery target or scheduler target
+    with pytest.raises(RuntimeError, match="corrupt_surviving_seal_manifest"):
+        runner.reconcile_runner_window_evidence(
+            tmp_path, 6, expected_network="test", expected_netuid=673,
+            expected_hotkeys={"val_owner_live.db": "owner", "val_val1_live.db": "peer"},
+        )
+    o_eps = sync._load_db_epochs(owner, expected_network="test", expected_netuid=673, expected_execution_mode="live", expected_validator_hotkey="owner", require_populated_identity=True)
+    v_eps = sync._load_db_epochs(peer, expected_network="test", expected_netuid=673, expected_execution_mode="live", expected_validator_hotkey="peer", require_populated_identity=True)
+    assert history_mod._verified_submitted_v1_epochs(o_eps, v_eps) == {5, 6}
+    # When only Epoch 5 is pinned, target 6 is NOT matched as a read-only history target
+    o5_only = {5: o_eps[5]}
+    v5_only = {5: v_eps[5]}
+    assert history_mod._verified_submitted_v1_epochs(o5_only, v5_only) == {5}

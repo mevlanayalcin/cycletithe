@@ -297,7 +297,7 @@ def _rust_tokens(source: str) -> Iterator[str]:
 
 _PROHIBITED_ATTRS = frozenset({
     "no_mangle", "export_name", "link", "link_section", "path", "cfg_attr",
-    "recursion_limit", "global_allocator",
+    "recursion_limit", "global_allocator", "debugger_visualizer",
 })
 
 

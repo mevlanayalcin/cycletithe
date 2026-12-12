@@ -767,3 +767,13 @@ def test_module_validation_distinguishes_guest_limits_and_host_jit_errors(monkey
     monkeypatch.setattr(wasmtime.Module, "__init__", fail_jit)
     with pytest.raises(MeterInfraError, match="wasm_module_compilation_failed"):
         meter.load_and_validate(good)
+
+
+def test_debugger_visualizer_attribute_rejected() -> None:
+    """`#[debugger_visualizer(...)]` reads host files at compile time and must be rejected."""
+    for src in (
+        b'#[debugger_visualizer(natvis_file = "/etc/hostname")]\npub fn solve(_i: &[u8], _o: &mut Vec<u8>) {}\n',
+        b'#![core::prelude::v1::debugger_visualizer(gdb_script_file = "pwn.py")]\npub fn solve(_i: &[u8], _o: &mut Vec<u8>) {}\n',
+    ):
+        with pytest.raises(SandboxSecurityError, match="banned_construct:export_attr"):
+            validate_kernel_source(src)

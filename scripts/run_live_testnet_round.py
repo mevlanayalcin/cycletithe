@@ -57,9 +57,9 @@ from cycletithe.subnet.validator import (
 )
 from cycletithe.subnet.window import commit_or_load_scheduled_window, publish_or_load_live_epoch_window
 from cycletithe.subnet.history import (
-    _SUBMITTED_V1_EPOCH,
     _SUBMITTED_V1_NETUID,
     _SUBMITTED_V1_NETWORK,
+    _submitted_v1_pairs,
     _validate_epoch_row,
     _verify_submitted_v1_pair,
 )
@@ -445,8 +445,9 @@ def reconcile_runner_window_evidence_with_policy(
             raise RuntimeError(f"dual_validator_duplicate_hotkey:{cfg_hks[0]}")
 
     submitted_v1_rows: dict[str, dict[int, dict[str, Any]]] = {}
+    prior_hist_epochs = tuple(ep_h for ep_h in sorted(_submitted_v1_pairs()) if ep_h < epoch)
     check_history = (
-        epoch > _SUBMITTED_V1_EPOCH and expected_network == _SUBMITTED_V1_NETWORK
+        bool(prior_hist_epochs) and expected_network == _SUBMITTED_V1_NETWORK
         and expected_netuid == _SUBMITTED_V1_NETUID
     )
     sealed_wins: list[tuple[int, int]] = []
@@ -499,21 +500,22 @@ def reconcile_runner_window_evidence_with_policy(
             # Validate the old parent for each peer even during a partial stage,
             # when one peer already has a child seal. Use the scheduler's rules.
             if check_history:
-                if "submission_status" not in cols or "deadline_block" not in cols:
-                    if conn.execute("SELECT 1 FROM epochs WHERE epoch=?", (_SUBMITTED_V1_EPOCH,)).fetchone():
-                        raise RuntimeError("incomplete_epoch5_history_schema")
-                else:
-                    historical = conn.execute(
-                        "SELECT submission_status, receipt_json, deadline_block FROM epochs WHERE epoch=?",
-                        (_SUBMITTED_V1_EPOCH,),
-                    ).fetchone()
-                    if historical is not None:
-                        db_meta = dict(conn.execute("SELECT key, value FROM meta"))
-                        submitted_v1_rows[p_key] = {_SUBMITTED_V1_EPOCH: _validate_epoch_row(
-                            db_p, _SUBMITTED_V1_EPOCH, row=historical, legacy_cutoff=legacy_cutoff,
-                            db_meta=db_meta, expected_netuid=expected_netuid,
-                            expected_execution_mode="live", expected_burn_uid=expected_burn_uid,
-                        )}
+                db_meta = dict(conn.execute("SELECT key, value FROM meta")) if "meta" in tables else {}
+                for hist_ep in prior_hist_epochs:
+                    if "submission_status" not in cols or "deadline_block" not in cols:
+                        if conn.execute("SELECT 1 FROM epochs WHERE epoch=?", (hist_ep,)).fetchone():
+                            raise RuntimeError(f"incomplete_epoch{hist_ep}_history_schema")
+                    else:
+                        historical = conn.execute(
+                            "SELECT submission_status, receipt_json, deadline_block FROM epochs WHERE epoch=?",
+                            (hist_ep,),
+                        ).fetchone()
+                        if historical is not None:
+                            submitted_v1_rows.setdefault(p_key, {})[hist_ep] = _validate_epoch_row(
+                                db_p, hist_ep, row=historical, legacy_cutoff=legacy_cutoff,
+                                db_meta=db_meta, expected_netuid=expected_netuid,
+                                expected_execution_mode="live", expected_burn_uid=expected_burn_uid,
+                            )
             if "deadline_block" in cols:
                 row = conn.execute(
                     "SELECT receipt_json, deadline_block FROM epochs WHERE epoch = ?", (int(epoch),)

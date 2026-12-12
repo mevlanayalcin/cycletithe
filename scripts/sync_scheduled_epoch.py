@@ -15,8 +15,8 @@ from typing import Any
 
 from cycletithe.subnet.chain import CycleTitheChainClient
 from cycletithe.subnet.history import (
-    _SUBMITTED_V1_EPOCH,
     _validate_epoch_row,
+    _verified_submitted_v1_epochs,
     _verify_submitted_v1_pair,
 )
 from cycletithe.subnet.validator import (
@@ -254,7 +254,7 @@ def main() -> None:
         expected_validator_hotkey=exp_val1_hk,
         require_populated_identity=True,
     )
-    if _verify_submitted_v1_pair(o_eps_now, v_eps_now) and target_ep == _SUBMITTED_V1_EPOCH:
+    if target_ep in _verified_submitted_v1_epochs(o_eps_now, v_eps_now):
         raise RuntimeError("submitted_v1_history_is_not_a_recovery_target")
     sealed_peers_now: set[str] = set()
     peer_parents_now: dict[str, tuple[int, str]] = {}

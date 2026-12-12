@@ -12,12 +12,18 @@ from cycletithe.subnet.validator import (
     verify_sealed_receipt_window,
 )
 
-# Exact immutable, already-submitted Finney test-network (netuid 673, live, epoch 5) receipts
+# Exact immutable, already-submitted Finney test-network (netuid 673, live, epochs 5-6) receipts
 # written by the immediately prior software version without `receipt_fields_sha256`.
 _SUBMITTED_V1_RECEIPT_HASHES = frozenset(
     {
         "74c62388388ce752b16f5422e7907e7f5dc6a8736c50a17bc34f1e307b4aabdf",
         "f8c95f4ea606cb865a503bf2060cb8718f9401a3a7f0d13242f327f28edd5860",
+    }
+)
+_SUBMITTED_V1_EPOCH6_RECEIPT_HASHES = frozenset(
+    {
+        "499614f94669f891638516c7ba1af47b7882ed9f0ce3f5620125209ca7fd2f13",
+        "6bcfa13d1d6cc5af747299e6cbfe753e54ffa5edfb8aff8ef4a0fa778e7009e6",
     }
 )
 _SUBMITTED_V1_EPOCH = 5
@@ -26,14 +32,22 @@ _SUBMITTED_V1_NETWORK = "test"
 _SUBMITTED_V1_EXECUTION_MODE = "live"
 
 
+def _submitted_v1_pairs() -> dict[int, frozenset[str]]:
+    return {
+        _SUBMITTED_V1_EPOCH: _SUBMITTED_V1_RECEIPT_HASHES,
+        6: _SUBMITTED_V1_EPOCH6_RECEIPT_HASHES,
+    }
+
+
 def _submitted_history_digest(
     ep: int, status: str, raw: str, meta: dict[str, Any],
 ) -> str | None:
     """Recognize immutable submitted history only. No usable recovery window is granted."""
-    if ep != _SUBMITTED_V1_EPOCH or status != "submitted" or not isinstance(raw, str):
+    expected_hashes = _submitted_v1_pairs().get(ep)
+    if expected_hashes is None or status != "submitted" or not isinstance(raw, str):
         return None
     digest = hashlib.sha256(raw.encode("utf-8")).hexdigest()
-    if digest not in _SUBMITTED_V1_RECEIPT_HASHES:
+    if digest not in expected_hashes:
         return None
     receipt = json.loads(raw)
     body = receipt["manifest_body"]
@@ -96,14 +110,24 @@ def _validate_epoch_row(
     }
 
 
+def _verified_submitted_v1_epochs(
+    owner: dict[int, dict[str, Any]], val1: dict[int, dict[str, Any]],
+) -> set[int]:
+    """Return pinned epochs that matched as complete submitted pairs; fail closed on any partial match."""
+    matched: set[int] = set()
+    for hist_ep, expected_hashes in _submitted_v1_pairs().items():
+        peers = [rows.get(hist_ep, {}) for rows in (owner, val1)]
+        digests = {row.get("history_receipt_sha256") for row in peers}
+        if digests == {None}:
+            continue
+        if digests != expected_hashes or any(row.get("status") != "submitted" for row in peers):
+            raise RuntimeError("submitted_v1_history_peer_mismatch")
+        matched.add(hist_ep)
+    return matched
+
+
 def _verify_submitted_v1_pair(
     owner: dict[int, dict[str, Any]], val1: dict[int, dict[str, Any]],
 ) -> bool:
-    """A pinned receipt can only be read as one half of the completed pair."""
-    peers = [rows.get(_SUBMITTED_V1_EPOCH, {}) for rows in (owner, val1)]
-    digests = {row.get("history_receipt_sha256") for row in peers}
-    if digests == {None}:
-        return False
-    if digests != _SUBMITTED_V1_RECEIPT_HASHES or any(row.get("status") != "submitted" for row in peers):
-        raise RuntimeError("submitted_v1_history_peer_mismatch")
-    return True
+    """A pinned receipt can only be read as one half of a completed pair."""
+    return bool(_verified_submitted_v1_epochs(owner, val1))

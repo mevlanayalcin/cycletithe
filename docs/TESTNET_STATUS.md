@@ -8,7 +8,7 @@
 - **Archived JSON Receipt Artifact:** [docs/testnet_live_epochs.json](testnet_live_epochs.json)
 
 
-This public demonstration covers Epochs 1–4. The operator’s later Epoch 5 database records show two successful submissions under the previous software and no new awards. The upgrade was tested on private copies of the two databases. The [read-only compatibility rule](MECHANISM_SPEC.md#reading-the-submitted-epoch-5-records) pins the original records. The public verifier covers the Epoch 4 fixture only.
+This public demonstration covers Epochs 1–4. The operator’s later Epoch 5 and Epoch 6 database records show two successful submissions per epoch under the previous software and no new awards. The upgrade was tested on private copies of the two databases. The [read-only compatibility rule](MECHANISM_SPEC.md#reading-the-submitted-epoch-5-and-epoch-6-records) pins the four original records (two per epoch). The public verifier covers the Epoch 4 fixture only.
 
 ---
 
