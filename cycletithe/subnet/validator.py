@@ -1497,9 +1497,13 @@ def verify_stage_journal_evidence(
     validator used by `import_journaled_preparation()` BEFORE authorizing `(start, deadline)` and
     manifest-bound `open_external` for write-once `scheduled_windows` publication!
     Returns `(start_block, deadline_block, open_external)` or `None` if no journal exists.
+    An unsealed peer with an attestation needs its preparation payload
+    before either live entry point can authorize a window.
     """
     jdata = snapshot_stage_journal(journal_file, target_ep, expected_peer_dbs if require_trusted_attestation else ())
     if jdata is None:
+        if set(peer_trusted_attestations or {}) - (sealed_peer_dbs or set()):
+            raise RuntimeError("missing_attested_stage_payload")
         return None
     jst, jdl, top_dig, entries = parse_stage_journal_header(jdata, target_ep=int(target_ep), journal_file=journal_file)
     if expected_manifest_digest is not None and top_dig != str(expected_manifest_digest):

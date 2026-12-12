@@ -654,6 +654,11 @@ def test_nested_macro_imports_and_wildcards() -> None:
 
     validate_kernel_source(b"fn times<'a>(x: &'a u32) -> impl Copy + use<'a> { *x * 2 }")
     validate_kernel_source(b"use core::cmp::{self as c};")
+    validate_kernel_source(b"use core::cmp as c;")
+    validate_kernel_source(b"use core::{cmp::{self as c}};")
+    validate_kernel_source(b"use {core::{cmp::{self as c, min}}, std::fmt as format};")
+    with pytest.raises(SandboxSecurityError, match="std_io_or_sys"):
+        validate_kernel_source(b"use {std::{cmp::min, self as s}};")
     validate_kernel_source(b"#![allow(dead_code)]\npub fn helper() {}")
     for header in ("#!dummy", "\ufeff#!dummy", "#!/*"):
         with pytest.raises(SandboxSecurityError, match="script_shebang"):

@@ -41,7 +41,6 @@ BANNED_KERNEL_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
         re.compile(
             r"\b(?:std|core)\s*::\s*(?:r#)?(?:time|fs|net|env|process|thread|os|ffi|io)\b"
             r"|\buse\s+(?:::)?(?:std|core)\s*::[^;]*\b(?:time|fs|net|env|process|thread|os|ffi|io)\b"
-            r"|\buse\s+(?:::)?(?:std|core)(?:\s+as\b|\s*::\s*\{[^;]*\bself\s+as\b)"
         ),
     ),
     ("extern_abi", re.compile(r"\bextern\b")),

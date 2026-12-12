@@ -6427,6 +6427,42 @@ def test_r30_authenticated_journal_unified_recovery_commit_policy_ledger_monoton
         [vo_f, vv_f], epoch=1, commit_start_block=200, deadline_block=220,
         epoch_manifest_digest=po_legit["epoch_manifest_digest"], open_external=False, burn_uid=0,
     )
+    # Legacy attestations may be the only surviving evidence of preparation.
+    # Neither entry point may open a replacement window after loss of the journal.
+    import bittensor as bt
+    from scripts import sync_scheduled_epoch as scheduler
+
+    j_forged.unlink()
+    for db in (db_fo, db_fv):
+        assert val_mod.load_db_stage_attestation(db, 1) is not None
+        with sqlite3.connect(db) as conn:
+            assert conn.execute("SELECT COUNT(*) FROM stage_payloads").fetchone() == (0,)
+    assert not (f_dir / "scheduled_windows.db").exists()
+    assert not list(f_dir.glob("sync_window*.json"))
+    with pytest.raises(RuntimeError, match="missing_attested_stage_payload"):
+        reconcile_runner_window_evidence_with_policy(
+            f_dir, 1, expected_network="test", expected_netuid=673,
+            expected_hotkeys={"val_owner_live.db": kp_o.ss58_address, "val_val1_live.db": kp_v.ss58_address},
+        )
+    with monkeypatch.context() as patch:
+        patch.setattr(scheduler, "default_state_dir", lambda: f_dir)
+        patch.setattr(bt, "Wallet", lambda name, **kw: {"cycletithe_owner": w_o, "cycletithe_val1": w_v}[name])
+        patch.setattr(scheduler, "CycleTitheChainClient", lambda **kw: pytest.fail("unexpected chain access"))
+        patch.setattr(scheduler, "publish_or_load_live_epoch_window", lambda *a, **kw: pytest.fail("unexpected publication"))
+        with pytest.raises(RuntimeError, match="missing_attested_stage_payload"):
+            scheduler.main()
+    assert sub_f["n"] == 0
+    assert not (f_dir / "scheduled_windows.db").exists()
+    assert not list(f_dir.glob("sync_window*.json"))
+
+    # A sealed peer no longer needs its preparation payload. A single
+    # remaining unsealed attestation must still block publication.
+    keys = {str(p.resolve()): val_mod.load_db_stage_attestation(p, 1) for p in (db_fo, db_fv)}
+    options = dict(expected_peer_dbs=[db_fo, db_fv], peer_trusted_attestations=keys, require_trusted_attestation=True)
+    with pytest.raises(RuntimeError, match="missing_attested_stage_payload"):
+        verify_stage_journal_evidence(j_forged, 1, sealed_peer_dbs={str(db_fo.resolve())}, **options)
+    assert verify_stage_journal_evidence(j_forged, 1, sealed_peer_dbs=set(keys), **options) is None
+
     j_forged.write_text(
         json.dumps({
             "epoch": 1, "commit_start_block": 200, "deadline_block": 220,
