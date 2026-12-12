@@ -28,6 +28,10 @@ jobs:
           python -m pip install --upgrade pip
           pip install -e . pytest httpx
 
+      - name: Verify live testnet round CLI help
+        run: |
+          env -u PYTHONPATH python scripts/run_live_testnet_round.py --help
+
       - name: Run unit and adversarial integration tests
         run: |
           PYTHONPATH=. pytest -v

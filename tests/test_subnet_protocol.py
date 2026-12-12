@@ -6704,7 +6704,8 @@ def test_submitted_history_pair_read_only(tmp_path, monkeypatch):
         return path
 
     raw_a, raw_b = make_receipt("owner"), make_receipt("peer")
-    monkeypatch.setattr(sync, "_SUBMITTED_V1_RECEIPT_HASHES",
+    from cycletithe.subnet import history as history_mod
+    monkeypatch.setattr(history_mod, "_SUBMITTED_V1_RECEIPT_HASHES",
                         frozenset(hashlib.sha256(r.encode()).hexdigest() for r in (raw_a, raw_b)))
     owner = make_db("val_owner_live.db", "owner", raw_a)
     peer = make_db("val_val1_live.db", "peer", raw_b)

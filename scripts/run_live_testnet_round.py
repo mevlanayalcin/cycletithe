@@ -56,7 +56,7 @@ from cycletithe.subnet.validator import (
     write_paired_decision,
 )
 from cycletithe.subnet.window import commit_or_load_scheduled_window, publish_or_load_live_epoch_window
-from scripts.sync_scheduled_epoch import (
+from cycletithe.subnet.history import (
     _SUBMITTED_V1_EPOCH,
     _SUBMITTED_V1_NETUID,
     _SUBMITTED_V1_NETWORK,

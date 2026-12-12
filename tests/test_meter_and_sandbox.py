@@ -623,7 +623,34 @@ def test_nested_macro_imports_and_wildcards() -> None:
 
 def test_module_validation_distinguishes_guest_limits_and_host_jit_errors(monkeypatch):
     import wasmtime
-    from cycletithe.meter import MeterInfraError
+    from cycletithe.meter import MeterInfraError, create_deterministic_engine
+
+    # A typo would silently add a Python attribute without configuring the native engine.
+    disabled = (
+        "wasm_multi_memory", "wasm_memory64", "wasm_gc", "wasm_function_references",
+        "wasm_exceptions", "wasm_stack_switching", "wasm_threads", "wasm_relaxed_simd",
+    )
+    recorded = {}
+    with monkeypatch.context() as patch:
+        for name in ("max_wasm_stack", *disabled):
+            descriptor = getattr(wasmtime.Config, name)
+            assert isinstance(descriptor, property) and descriptor.fset is not None
+
+            def record(config, value, key=name, setter=descriptor.fset):
+                recorded[key] = value
+                return setter(config, value)
+
+            patch.setattr(wasmtime.Config, name, descriptor.setter(record))
+        engine = create_deterministic_engine()
+
+    assert recorded["max_wasm_stack"] == 262144
+    assert all(recorded[flag] is False for flag in disabled)
+    for wat, message in (
+        ("(module (memory 1) (memory 1))", "multiple memories"),
+        ("(module (memory i64 1))", "memory64"),
+    ):
+        with pytest.raises(wasmtime.WasmtimeError, match=message):
+            wasmtime.Module.validate(engine, wasmtime.wat2wasm(wat))
 
     meter = DeterministicWasmMeter()
     good = wasmtime.wat2wasm("""(module
