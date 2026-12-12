@@ -330,7 +330,7 @@ def commit_or_load_scheduled_window(
         ).fetchone()
         if row is not None:
             st, dl, ann, oext, pol, rec_flag = row
-            if int(st) <= 0 or int(dl) < int(st):
+            if int(st) <= 0 or int(dl) < int(st) or type(ann) is not int or ann < 0:
                 raise RuntimeError(f"corrupt_scheduled_window_row:epoch={target_ep}")
             if type(oext) is not int or oext not in (0, 1) or pol not in VALID_COMPILATION_POLICIES or bool(oext) != (pol == POLICY_OPEN_EXTERNAL):
                 raise RuntimeError(f"corrupt_scheduled_window_policy:epoch={target_ep}:oext={oext!r}:pol={pol!r}")
@@ -409,6 +409,10 @@ def commit_or_load_scheduled_window(
             (sealed_window is not None)
             or (journal_window is not None)
         )
+        # A published mirror, even with an unknown height, cannot establish the
+        # first publication. The standalone legacy input may contain a draft.
+        if parsed_p is not None and preloaded_legacy_window is not None and not has_verified_recovery:
+            raise RuntimeError(f"unverified_window_mirror:epoch={target_ep}")
         head_blk = max(int(current_block), int(finalized_block))
 
         if norm_req is not None:
@@ -523,10 +527,10 @@ def publish_or_load_live_epoch_window(
 ) -> dict[str, Any]:
     """Single authoritative publication entry point shared by BOTH direct runner and scheduled sync.
 
-    Serializes SQLite write-once publication together with `(network, netuid)`-namespaced immutable
-    per-epoch mirrors (`sync_window_<net>_n<netuid>_ep<N>.json`) and a single-identity strictly
-    monotonic latest-epoch pointer (`sync_window.json`). Read errors on existing mirrors propagate
-    fail-closed (NEVER treated as epoch 0) so mirror-only recovery can never regress a newer pointer.
+    The SQLite window, per-epoch mirror and monotonic latest pointer are
+    published under one lock. Bounds and policy stay immutable. Stale
+    announcement heights are repaired from SQLite after validation.
+    Read errors propagate so a newer pointer cannot regress.
     """
     sdir = Path(state_dir)
     sdir.mkdir(parents=True, exist_ok=True)
@@ -567,19 +571,12 @@ def publish_or_load_live_epoch_window(
                             f"conflicting_window_mirrors:ep={(ep_loaded['commit_start_block'], ep_loaded['commit_deadline_block'])}"
                             f"!=latest={(lat_loaded['commit_start_block'], lat_loaded['commit_deadline_block'])}"
                         )
-                    ep_ann = int(ep_loaded.get("announced_at_block") or 0)
-                    lat_ann = int(lat_loaded.get("announced_at_block") or 0)
-                    if ep_ann > 0 and lat_ann > 0 and ep_ann != lat_ann:
-                        raise RuntimeError(f"conflicting_window_mirror_announced_at:ep={ep_ann}!=latest={lat_ann}")
                     ep_pol = _extract_validated_window_policy(ep_loaded, label=str(ep_mirror), required=False)
                     lat_pol = _extract_validated_window_policy(lat_loaded, label=str(latest_mirror), required=False)
                     if ep_pol is not None and lat_pol is not None and ep_pol != lat_pol:
                         raise RuntimeError(f"conflicting_window_mirror_policies:ep={ep_pol}!=latest={lat_pol}")
                     merged_pol = ep_pol if ep_pol is not None else lat_pol
                     merged_same_ep = dict(ep_loaded)
-                    merged_ann = ep_ann if ep_ann > 0 else lat_ann
-                    if merged_ann > 0:
-                        merged_same_ep["announced_at_block"] = merged_ann
                     if merged_pol is not None:
                         merged_same_ep["open_external"] = merged_pol[0]
                         merged_same_ep["compilation_policy"] = merged_pol[1]
@@ -611,9 +608,13 @@ def publish_or_load_live_epoch_window(
                 requested_window=requested_window,
                 window_blocks=window_blocks,
             )
-            # 1. Write `(network, netuid)`-namespaced immutable per-epoch mirror ONCE
-            if not ep_mirror.exists():
+            # Only after SQLite verifies bounds and policy can either copy be
+            # repaired. A crash between writes may leave the heights different.
+            height = committed["announced_at_block"]
+            if ep_loaded is None:
                 _atomic_write_window_json(ep_mirror, committed)
+            elif ep_loaded.get("announced_at_block") != height:
+                _atomic_write_window_json(ep_mirror, {**ep_loaded, "announced_at_block": height})
 
             # 2. Strictly monotonic latest-pointer update reusing the SINGLE validated `latest_existing_ep`
             db_max_ep = int(target_ep)
@@ -626,6 +627,11 @@ def publish_or_load_live_epoch_window(
                     db_max_ep = max(db_max_ep, int(r_max[0]))
             if int(committed["epoch"]) >= max(db_max_ep, latest_existing_ep):
                 _atomic_write_window_json(latest_mirror, committed)
+            elif (
+                lat_loaded is not None and latest_existing_ep == int(target_ep)
+                and lat_loaded.get("announced_at_block") != height
+            ):
+                _atomic_write_window_json(latest_mirror, {**lat_loaded, "announced_at_block": height})
             return committed
         finally:
             fcntl.flock(lf.fileno(), fcntl.LOCK_UN)

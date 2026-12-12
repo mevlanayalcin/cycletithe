@@ -202,6 +202,7 @@ def test_sandbox_comment_stripped_gate_env_ban_and_two_dir_reproducible_sha(tmp_
     d1 = _create_mini_crate(tmp_path / "alpha_dir_one")
     d2 = _create_mini_crate(tmp_path / "beta_completely_different_path_two")
     src = (d1 / "src" / "kernel.rs").read_bytes()
+    src += b'pub fn helper_use_file() -> &\'static str { "use file" }\n'
     w1 = compile_kernel_to_wasm(d1, src, cache_dir=None)
     w2 = compile_kernel_to_wasm(d2, src, cache_dir=None)
     assert hashlib.sha256(w1).hexdigest() == hashlib.sha256(w2).hexdigest()
@@ -619,6 +620,36 @@ def test_nested_macro_imports_and_wildcards() -> None:
         with pytest.raises(SandboxSecurityError):
             validate_kernel_source(declaration + b'pub fn solve(_: &[u8], out: &mut Vec<u8>) {out.extend_from_slice(e!("HOME").as_bytes());}')
     validate_kernel_source(b"use{core::{cmp::min as minimum}};")
+
+    # Literal masking: harmless literals containing import-like text must pass
+    for harmless in (
+        b'pub fn solve(_: &[u8], out: &mut Vec<u8>) { out.extend_from_slice(b"use file"); }',
+        b'pub fn solve(_: &[u8], out: &mut Vec<u8>) { out.extend_from_slice(b"use \\"core::env\\""); }',
+        b'pub fn solve(_: &[u8], out: &mut Vec<u8>) { out.extend_from_slice("use file".as_bytes()); }',
+        b'pub fn solve(_: &[u8], out: &mut Vec<u8>) { out.extend_from_slice(r"use file".as_bytes()); }',
+        b'pub fn solve(_: &[u8], out: &mut Vec<u8>) { out.extend_from_slice(br"use file"); }',
+        b"pub fn solve(_: &[u8], out: &mut Vec<u8>) { let _c = 'u'; let _b = b'u'; out.push(_c as u8); out.push(_b); }",
+        b"pub fn solve<'a>(_: &'a [u8], out: &mut Vec<u8>) { let _s: &'a str = \"use file\"; out.extend_from_slice(_s.as_bytes()); }",
+        b'pub fn solve(_: &[u8], out: &mut Vec<u8>) { out.extend_from_slice(b"use file; use core::env;"); }',
+    ):
+        validate_kernel_source(harmless)
+
+    from cycletithe.scoring import strip_rust_comments
+
+    for literal in (b'"use file"', b'r##"use file; "quoted" "##', b'br#"use file"#', b"';'", b"'\\n'"):
+        assert strip_rust_comments(literal) == literal.decode()
+        assert strip_rust_comments(literal, mask_literals=True) == " "
+        with pytest.raises(SandboxSecurityError):
+            validate_kernel_source(b"const _: () = { let _ = " + literal + b"; use{core::*}; };")
+
+    # Real forbidden imports after harmless literals must still raise
+    for forbidden in (
+        b'pub fn solve(_: &[u8], out: &mut Vec<u8>) { out.extend_from_slice(b"use file"); use core::env as e; out.extend_from_slice(e!("HOME").as_bytes()); }',
+        b'pub fn solve(_: &[u8], out: &mut Vec<u8>) { let _s = "use file"; use core::option_env as e; out.extend_from_slice(e!("HOME").as_bytes()); }',
+        b'pub fn solve(_: &[u8], out: &mut Vec<u8>) { let _s = r"use file"; use{core::*}; out.extend_from_slice(_s.as_bytes()); }',
+    ):
+        with pytest.raises(SandboxSecurityError):
+            validate_kernel_source(forbidden)
 
 
 def test_module_validation_distinguishes_guest_limits_and_host_jit_errors(monkeypatch):

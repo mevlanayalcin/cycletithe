@@ -287,7 +287,7 @@ def apply_unified_diff_single_file(base_text: str, diff_text: str) -> str:
 
 
 def validate_kernel_source(kernel_bytes: bytes, max_patch_bytes: int = 32_768) -> None:
-    """Static regex gate enforced on comment-stripped source before invoking cargo.
+    """Check source tokens outside comments and literals before invoking cargo.
 
     Note: Defense-in-depth static filter (not a full Rust AST parser). Production
     permissionless validators should additionally isolate compilation inside a
@@ -302,9 +302,9 @@ def validate_kernel_source(kernel_bytes: bytes, max_patch_bytes: int = 32_768) -
     except UnicodeDecodeError as exc:
         raise SandboxSecurityError("non_utf8_kernel") from exc
 
-    # Strip Rust comments outside string literals first so inline comments (`include_str/**/!`)
-    # cannot split banned tokens and comments containing benign words do not false-positive.
-    stripped = strip_rust_comments(kernel_bytes)
+    # Scan the same lexical stream in both checks. Keep the canonical source
+    # used for scoring and compilation unchanged.
+    stripped = strip_rust_comments(kernel_bytes, mask_literals=True)
     # A use-tree is delimited by its terminating semicolon, independent of
     # whitespace, nesting, leading ::, and raw identifiers. Inspect identifiers
     # conservatively even in malformed trees. Never allow a wildcard macro import.

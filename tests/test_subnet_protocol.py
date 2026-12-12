@@ -5369,7 +5369,7 @@ def test_r27_mirror_policy_merge_open_window_all_paths_empty_tip_utf8_surrogate_
         json.dumps({"network": "test", "netuid": 673, "epoch": 5, "commit_start_block": 500, "commit_deadline_block": 520, "announced_at_block": 496}),
         encoding="utf-8",
     )
-    with pytest.raises(RuntimeError, match="conflicting_window_mirror_announced_at"):
+    with pytest.raises(RuntimeError, match="unverified_window_mirror"):
         publish_or_load_live_epoch_window(
             bad_ann_dir, network="test", netuid=673, target_ep=5, is_recovery=False,
             sealed_window=None, journal_window=None, finalized_block=505, current_block=506,
@@ -5652,40 +5652,57 @@ def test_r28_consecutive_recovery_bound_policy_advance_epoch_export_summary_and_
     st0, dl0 = int(w0["commit_start_block"]), int(w0["commit_deadline_block"])
     windows_db = c_dir / "scheduled_windows.db"
 
-    def forge_mirror_heights():
-        for mirror_name in ("sync_window.json", "sync_window_test_n673_ep5.json"):
-            mirror_path = c_dir / mirror_name
-            mirror = json.loads(mirror_path.read_text())
-            mirror["announced_at_block"] = 999
-            mirror_path.write_text(json.dumps(mirror))
+    mirrors = (c_dir / "sync_window.json", c_dir / "sync_window_test_n673_ep5.json")
 
-    forge_mirror_heights()
-    existing = publish_or_load_live_epoch_window(
-        c_dir, network="test", netuid=673, target_ep=5, is_recovery=True,
-        sealed_window=(st0, dl0), journal_window=None, finalized_block=545, current_block=550,
-        isolated_worker_configured=False, recovered_open_external=True,
-        require_explicit_recovery_policy=True,
-    )
-    assert existing["announced_at_block"] == 495 and existing["open_external"] is True
+    def forge_mirror_heights(paths=mirrors):
+        for path in paths:
+            mirror = json.loads(path.read_text())
+            mirror["announced_at_block"] = 999
+            path.write_text(json.dumps(mirror))
+
+    def mirror_heights():
+        return tuple(json.loads(path.read_text())["announced_at_block"] for path in mirrors)
+
+    def sqlite_height():
+        with sqlite3.connect(windows_db) as conn:
+            return conn.execute(
+                "SELECT announced_at_block FROM scheduled_windows WHERE epoch=5"
+            ).fetchone()[0]
+
+    def recover(direct, finalized_block, current_block):
+        win = (st0, dl0)
+        return publish_or_load_live_epoch_window(
+            c_dir, network="test", netuid=673, target_ep=5, is_recovery=True,
+            sealed_window=None if direct else win, journal_window=win if direct else None,
+            requested_window=win if direct else None, finalized_block=finalized_block, current_block=current_block,
+            isolated_worker_configured=False, recovered_open_external=True,
+            require_explicit_recovery_policy=True,
+        )
+
+    # Repeat without touching anything, then simulate a write interrupted
+    # between the two mirror repairs in either order.
+    for altered in (mirrors, mirrors[:1], mirrors[1:]):
+        forge_mirror_heights(altered)
+        for _ in range(2):
+            existing = recover(False, 545, 550)
+            assert existing["announced_at_block"] == 495 and existing["open_external"] is True
+            assert mirror_heights() == (495, 495) and sqlite_height() == 495
 
     for direct in (False, True):
         windows_db.unlink()
         forge_mirror_heights()
-        win = (st0, dl0)
-        recovered = publish_or_load_live_epoch_window(
-            c_dir, network="test", netuid=673, target_ep=5, is_recovery=True,
-            sealed_window=None if direct else win, journal_window=win if direct else None,
-            requested_window=win if direct else None, finalized_block=595, current_block=600,
-            isolated_worker_configured=False, recovered_open_external=True,
-            require_explicit_recovery_policy=True,
-        )
+        recovered = recover(direct, 595, 600)
         assert recovered["announced_at_block"] == 0 and recovered["open_external"] is True
         assert recovered["recovery"] is True
         with sqlite3.connect(windows_db) as conn:
             assert conn.execute(
                 "SELECT announced_at_block, recovery FROM scheduled_windows WHERE epoch=5"
             ).fetchone() == (0, 1)
-        assert json.loads((c_dir / "sync_window.json").read_text())["announced_at_block"] == 0
+        assert mirror_heights() == (0, 0) and sqlite_height() == 0
+        # Reload again with SQLite intact: heights stay zero.
+        reloaded = recover(direct, 595, 600)
+        assert reloaded["announced_at_block"] == 0 and reloaded["open_external"] is True
+        assert mirror_heights() == (0, 0) and sqlite_height() == 0
     # Seal-only recovery (no DB, no mirrors) across two consecutive loads keeps `announced_at_block == 0`!
     so_dir = tmp_path / "seal_only_consec"
     so_dir.mkdir()

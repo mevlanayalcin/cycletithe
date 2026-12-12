@@ -239,10 +239,12 @@ def _consume_literal_suffix(text: str, idx: int) -> int:
     return idx
 
 
-def strip_rust_comments(src_bytes: bytes) -> str:
+def strip_rust_comments(src_bytes: bytes, *, mask_literals: bool = False) -> str:
     """Strip Rust // and nested /* */ comments strictly outside string/raw-string/char literals.
 
     Preserves all string/char literal bytes verbatim (including internal whitespace).
+    When mask_literals is True, literal contents are replaced with a single space
+    (lifetimes are never masked).
     """
     text = src_bytes.decode("utf-8", errors="replace")
     out: list[str] = []
@@ -251,6 +253,7 @@ def strip_rust_comments(src_bytes: bytes) -> str:
     in_str = False
     in_char = False
     raw_hashes: int | None = None
+    literal_start = 0
     block_depth = 0
     in_line_comment = False
 
@@ -289,7 +292,10 @@ def strip_rust_comments(src_bytes: bytes) -> str:
                     hashes += 1
                     j += 1
                 if hashes == raw_hashes:
-                    out.append("#" * raw_hashes)
+                    if mask_literals:
+                        out[literal_start:] = [" "]
+                    else:
+                        out.append("#" * raw_hashes)
                     end_j = _consume_literal_suffix(text, j)
                     if end_j > j:
                         out.append(text[j:end_j])
@@ -307,6 +313,8 @@ def strip_rust_comments(src_bytes: bytes) -> str:
                 continue
             if ch == '"':
                 in_str = False
+                if mask_literals:
+                    out[literal_start:] = [" "]
                 end_j = _consume_literal_suffix(text, i + 1)
                 if end_j > i + 1:
                     out.append(text[i + 1 : end_j])
@@ -323,6 +331,8 @@ def strip_rust_comments(src_bytes: bytes) -> str:
                 continue
             if ch == "'":
                 in_char = False
+                if mask_literals:
+                    out[literal_start:] = [" "]
                 end_j = _consume_literal_suffix(text, i + 1)
                 if end_j > i + 1:
                     out.append(text[i + 1 : end_j])
@@ -344,6 +354,7 @@ def strip_rust_comments(src_bytes: bytes) -> str:
                 hashes += 1
                 j += 1
             if j < n and text[j] == '"':
+                literal_start = len(out)
                 out.append(text[start : j + 1])
                 raw_hashes = hashes
                 i = j + 1
@@ -351,6 +362,7 @@ def strip_rust_comments(src_bytes: bytes) -> str:
 
         if ch == '"':
             in_str = True
+            literal_start = len(out)
             out.append(ch)
             i += 1
             continue
@@ -358,12 +370,13 @@ def strip_rust_comments(src_bytes: bytes) -> str:
         if ch == "'":
             if nxt == "\\" and i + 2 < n:
                 in_char = True
+                literal_start = len(out)
                 out.append(ch)
                 i += 1
                 continue
             if i + 2 < n and text[i + 2] == "'" and nxt != "'":
                 end_j = _consume_literal_suffix(text, i + 3)
-                out.append(text[i:end_j])
+                out.append(" " + text[i + 3:end_j] if mask_literals else text[i:end_j])
                 i = end_j
                 continue
             # Lifetime token ('a, 'static, 'r, 'r#ident) — consume whole identifier so
