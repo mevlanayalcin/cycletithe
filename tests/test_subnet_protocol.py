@@ -6651,6 +6651,58 @@ def test_r30_authenticated_journal_unified_recovery_commit_policy_ledger_monoton
     assert len(res_lin["advances"]) == 1 and res_lin["advances"][0]["uid"] == 1
 
 
+def test_submitted_history_pair_read_only(tmp_path, monkeypatch):
+    import hashlib
+    import json
+    import sqlite3
+
+    import pytest
+    from cycletithe.subnet.validator import _hash_manifest_body
+    from scripts import sync_scheduled_epoch as sync
+
+    body = {"epoch": 5, "commit_start_block": 100, "deadline_block": 110,
+            "execution_mode": "live", "netuid": 673}
+
+    def make_receipt(hotkey):
+        return json.dumps({
+            "manifest_body": body, "epoch_manifest_digest": _hash_manifest_body(body),
+            "commit_start_block": 100, "deadline_block": 110,
+            "validator_hotkey": hotkey, "submit_result": {"success": True},
+        }, sort_keys=True)
+
+    def make_db(name, hotkey, raw, status="submitted", deadline=110):
+        path = tmp_path / name
+        with sqlite3.connect(path) as conn:
+            conn.execute("CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT)")
+            conn.execute("CREATE TABLE epochs (epoch INTEGER PRIMARY KEY, submission_status TEXT, "
+                         "receipt_json TEXT, deadline_block INTEGER)")
+            conn.executemany("INSERT INTO meta VALUES (?, ?)", [
+                ("network", "test"), ("netuid", "673"), ("execution_mode", "live"),
+                ("validator_hotkey", hotkey),
+            ])
+            conn.execute("INSERT INTO epochs VALUES (5, ?, ?, ?)", (status, raw, deadline))
+        return path
+
+    raw_a, raw_b = make_receipt("owner"), make_receipt("peer")
+    monkeypatch.setattr(sync, "_SUBMITTED_V1_RECEIPT_HASHES",
+                        frozenset(hashlib.sha256(r.encode()).hexdigest() for r in (raw_a, raw_b)))
+    owner = make_db("owner.db", "owner", raw_a)
+    peer = make_db("peer.db", "peer", raw_b)
+    reconcile = sync._reconcile_target_epoch
+    assert reconcile(owner, peer) == (6, False, None)
+    for other in (owner, tmp_path / "missing.db"):
+        with pytest.raises(RuntimeError, match="submitted_v1_history_peer_mismatch"):
+            reconcile(owner, other)
+    for other, error in (
+        (make_db("changed.db", "peer", raw_b + " "), "corrupt_surviving_seal_manifest"),
+        (make_db("wrong.db", "other", raw_b), "submitted_v1_history_identity_mismatch"),
+        (make_db("deadline.db", "peer", raw_b, deadline=111), "surviving_seal_sql_deadline_mismatch"),
+        (make_db("ready.db", "peer", raw_b, status="ready"), "corrupt_surviving_seal_manifest"),
+    ):
+        with pytest.raises(RuntimeError, match=error):
+            reconcile(owner, other)
+
+
 def test_paid_binary_guest_failure_revokes_credit_archived_and_evicted(tmp_path, monkeypatch):
     from cycletithe.scoring import derive_epoch_seed
     from cycletithe.subnet import validator as validator_module

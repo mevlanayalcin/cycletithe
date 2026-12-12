@@ -5,6 +5,7 @@ unsubmitted seal, refusing disagreement before advancing, and never mutating com
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import sqlite3
@@ -39,6 +40,54 @@ from cycletithe.subnet.window import (
 REPO = Path(__file__).resolve().parent.parent
 MIN_BLOCKS_INTERVAL = 1800  # ~6 hours (< 5000 activity_cutoff)
 
+# Exact immutable, already-submitted Finney test-network (netuid 673, live, epoch 5) receipts
+# written by the immediately prior software version without `receipt_fields_sha256`.
+_SUBMITTED_V1_RECEIPT_HASHES = frozenset(
+    {
+        "74c62388388ce752b16f5422e7907e7f5dc6a8736c50a17bc34f1e307b4aabdf",
+        "f8c95f4ea606cb865a503bf2060cb8718f9401a3a7f0d13242f327f28edd5860",
+    }
+)
+_SUBMITTED_V1_EPOCH = 5
+_SUBMITTED_V1_NETUID = 673
+_SUBMITTED_V1_NETWORK = "test"
+_SUBMITTED_V1_EXECUTION_MODE = "live"
+
+
+def _submitted_history_digest(
+    ep: int, status: str, raw: str, meta: dict[str, Any],
+) -> str | None:
+    """Recognize immutable submitted history only. No usable recovery window is granted."""
+    if ep != _SUBMITTED_V1_EPOCH or status != "submitted" or not isinstance(raw, str):
+        return None
+    digest = hashlib.sha256(raw.encode("utf-8")).hexdigest()
+    if digest not in _SUBMITTED_V1_RECEIPT_HASHES:
+        return None
+    receipt = json.loads(raw)
+    body = receipt["manifest_body"]
+    if (meta.get("network") != _SUBMITTED_V1_NETWORK
+            or str(meta.get("netuid")) != str(_SUBMITTED_V1_NETUID)
+            or meta.get("execution_mode") != _SUBMITTED_V1_EXECUTION_MODE
+            or not meta.get("validator_hotkey")
+            or receipt.get("validator_hotkey") != meta["validator_hotkey"]
+            or receipt["submit_result"].get("success") is not True
+            or "receipt_fields_sha256" in body or "revoked_wasm" in body):
+        raise RuntimeError("submitted_v1_history_identity_mismatch")
+    return digest
+
+
+def _verify_submitted_v1_pair(
+    owner: dict[int, dict[str, Any]], val1: dict[int, dict[str, Any]],
+) -> bool:
+    """A pinned receipt can only be read as one half of the completed pair."""
+    peers = [rows.get(_SUBMITTED_V1_EPOCH, {}) for rows in (owner, val1)]
+    digests = {row.get("history_receipt_sha256") for row in peers}
+    if digests == {None}:
+        return False
+    if digests != _SUBMITTED_V1_RECEIPT_HASHES or any(row.get("status") != "submitted" for row in peers):
+        raise RuntimeError("submitted_v1_history_peer_mismatch")
+    return True
+
 
 def _load_db_epochs(
     db_path: Path,
@@ -72,6 +121,9 @@ def _load_db_epochs(
             if cnt > 0:
                 raise RuntimeError(f"corrupt_epochs_schema_missing_receipt_json:{db_path}:rows={cnt}")
             return {}
+        db_meta: dict[str, Any] = {}
+        if "meta" in tables:
+            db_meta = {str(k): v for k, v in conn.execute("SELECT key, value FROM meta").fetchall()}
         has_dl_col = "deadline_block" in cols
         sql = (
             "SELECT epoch, submission_status, receipt_json, deadline_block FROM epochs ORDER BY epoch ASC"
@@ -83,13 +135,15 @@ def _load_db_epochs(
             raw_st = str(st) if st is not None else ""
             if raw_st not in VALID_SUBMISSION_STATUSES:
                 raise RuntimeError(f"unknown_submission_status:db={db_path}:epoch={ep}:status={raw_st!r}")
+            history_digest = _submitted_history_digest(ep, raw_st, rj, db_meta)
+            require_usable = int(ep) > legacy_cutoff or raw_st not in TERMINAL_SUBMISSION_STATUSES
             w_st, w_dl, w_dig, rec = verify_sealed_receipt_window(
                 db_path,
                 int(ep),
                 receipt_json=rj,
                 deadline_block_col=dl_col if has_dl_col else _UNSET,
                 legacy_cutoff=legacy_cutoff,
-                require_usable_window=(int(ep) > legacy_cutoff or raw_st not in TERMINAL_SUBMISSION_STATUSES),
+                require_usable_window=require_usable and history_digest is None,
                 expected_netuid=expected_netuid,
                 expected_execution_mode=expected_execution_mode,
                 expected_burn_uid=expected_burn_uid,
@@ -109,6 +163,7 @@ def _load_db_epochs(
                 "parent_manifest_digest": str(p_dig) if isinstance(p_dig, str) else None,
                 "open_external": mb_open,
                 "weights": rec.get("weights"),
+                "history_receipt_sha256": history_digest,
             }
     return out
 
@@ -149,6 +204,7 @@ def _reconcile_target_epoch(
         expected_validator_hotkey=expected_val1_hotkey,
         require_populated_identity=require_populated_identity,
     )
+    _verify_submitted_v1_pair(o_eps, v_eps)
     all_eps = sorted(set(o_eps.keys()) | set(v_eps.keys()))
     if not all_eps:
         return 1, False, None
@@ -266,6 +322,8 @@ def main() -> None:
         expected_validator_hotkey=exp_val1_hk,
         require_populated_identity=True,
     )
+    if _verify_submitted_v1_pair(o_eps_now, v_eps_now) and target_ep == _SUBMITTED_V1_EPOCH:
+        raise RuntimeError("submitted_v1_history_is_not_a_recovery_target")
     sealed_peers_now: set[str] = set()
     peer_parents_now: dict[str, tuple[int, str]] = {}
     sealed_peer_digests_now: dict[str, str] = {}
