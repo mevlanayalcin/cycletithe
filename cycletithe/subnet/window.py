@@ -409,10 +409,6 @@ def commit_or_load_scheduled_window(
             (sealed_window is not None)
             or (journal_window is not None)
         )
-        # A published mirror, even with an unknown height, cannot establish the
-        # first publication. The standalone legacy input may contain a draft.
-        if parsed_p is not None and preloaded_legacy_window is not None and not has_verified_recovery:
-            raise RuntimeError(f"unverified_window_mirror:epoch={target_ep}")
         head_blk = max(int(current_block), int(finalized_block))
 
         if norm_req is not None:
@@ -459,7 +455,11 @@ def commit_or_load_scheduled_window(
                 network=str(network),
                 netuid=int(netuid),
             )
-        if parsed_p is not None and (parsed_p[2] > 0 or norm_req is not None) and not has_verified_recovery:
+        # A published mirror cannot establish first publication, even with
+        # an unknown height. A standalone legacy file may contain a draft.
+        if parsed_p is not None and not has_verified_recovery and (
+            preloaded_legacy_window is not None or parsed_p[2] > 0 or norm_req is not None
+        ):
             raise RuntimeError(f"unverified_window_mirror:epoch={target_ep}")
         if require_explicit_recovery_policy and has_verified_recovery and recovered_open_external is None:
             raise RuntimeError(f"recovery_missing_explicit_window_policy:epoch={target_ep}")
