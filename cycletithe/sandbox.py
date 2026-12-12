@@ -15,9 +15,9 @@ import subprocess
 import tempfile
 import threading
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterator
 
-from cycletithe.scoring import strip_rust_comments
+from cycletithe.scoring import _consume_rust_identifier, _consume_rust_raw_ident, strip_rust_comments
 
 BANNED_KERNEL_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("unsafe_keyword", re.compile(r"\bunsafe\b")),
@@ -45,13 +45,6 @@ BANNED_KERNEL_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
         ),
     ),
     ("extern_abi", re.compile(r"\bextern\b")),
-    (
-        "export_attr",
-        re.compile(
-            r"#\s*!?\s*\[\s*(?:[A-Za-z_]\w*\s*::\s*)*(?:no_mangle|export_name|link(?:_section)?|path|cfg_attr|recursion_limit|global_allocator)\b"
-        ),
-    ),
-    ("external_mod", re.compile(r"\bmod\s+[A-Za-z_]\w*\s*;")),
     ("inline_asm", re.compile(r"\b(?:global_)?asm\s*!")),
     ("macro_rules_def", re.compile(r"\bmacro_rules\s*!")),
 )
@@ -286,6 +279,55 @@ def apply_unified_diff_single_file(base_text: str, diff_text: str) -> str:
     return "".join(out_lines)
 
 
+def _rust_tokens(source: str) -> Iterator[str]:
+    """Read identifiers and punctuation from the masked source."""
+    i = 0
+    while i < len(source):
+        if source[i].isspace() or source[i] in ("\u200e", "\u200f"):
+            i += 1
+            continue
+        if source.startswith("::", i):
+            end = i + 2
+        else:
+            end = _consume_rust_raw_ident(source, i) or _consume_rust_identifier(source, i)
+            if end == i:
+                end += 1
+        yield source[i:end]
+        i = end
+
+
+_PROHIBITED_ATTRS = frozenset({
+    "no_mangle", "export_name", "link", "link_section", "path", "cfg_attr",
+    "recursion_limit", "global_allocator",
+})
+
+
+def _check_mod_and_attr_tokens(tokens: list[str]) -> None:
+    """Reject external mod declarations and prohibited attributes by token."""
+    n = len(tokens)
+    for idx, tok in enumerate(tokens):
+        if tok == "mod" and idx + 2 < n and tokens[idx + 2] == ";":
+            if tokens[idx + 1].removeprefix("r#").isidentifier():
+                raise SandboxSecurityError("banned_construct:external_mod")
+        if tok != "#":
+            continue
+        j = idx + 1
+        if j < n and tokens[j] == "!":
+            j += 1
+        if j >= n or tokens[j] != "[":
+            continue
+        j += 1
+        if j < n and tokens[j] == "::":
+            j += 1
+        while j < n:
+            segment = tokens[j].removeprefix("r#")
+            if segment in _PROHIBITED_ATTRS:
+                raise SandboxSecurityError("banned_construct:export_attr")
+            if not segment.isidentifier() or j + 1 >= n or tokens[j + 1] != "::":
+                break
+            j += 2
+
+
 def validate_kernel_source(kernel_bytes: bytes, max_patch_bytes: int = 32_768) -> None:
     """Check source tokens outside comments and literals before invoking cargo.
 
@@ -316,8 +358,8 @@ def validate_kernel_source(kernel_bytes: bytes, max_patch_bytes: int = 32_768) -
     system_children = {"time", "fs", "net", "env", "process", "thread", "os", "ffi", "io"}
     in_use = system_tree = False
     previous = ""
-    for token in re.finditer(r"(?:r#)?\w+|[;*]", stripped):
-        name = token.group()
+    tokens = list(_rust_tokens(stripped))
+    for name in tokens:
         if name == ";":
             in_use = system_tree = False
         elif name == "use":
@@ -336,6 +378,7 @@ def validate_kernel_source(kernel_bytes: bytes, max_patch_bytes: int = 32_768) -
             ):
                 raise SandboxSecurityError("banned_construct:std_io_or_sys")
             previous = bare
+    _check_mod_and_attr_tokens(tokens)
     for label, pattern in BANNED_KERNEL_PATTERNS:
         if pattern.search(stripped):
             raise SandboxSecurityError(f"banned_construct:{label}")

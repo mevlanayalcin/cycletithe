@@ -6987,6 +6987,66 @@ def test_backdated_mirror_cannot_publish_even_with_recovery_flag(tmp_path):
     with sqlite3.connect(tmp_path / "scheduled_windows.db") as conn:
         assert conn.execute("SELECT count(*) FROM sqlite_master WHERE name='scheduled_windows'").fetchone() == (0,)
 
+    import fcntl
+
+    fresh = tmp_path / "fresh"
+    fresh.mkdir()
+
+    def _refresh():
+        # Heights advanced by ten blocks while publication was waiting.
+        # Check that the sample is taken only after both locks are held.
+        with (fresh / "scheduled_windows.db.lock").open("a+") as probe:
+            with pytest.raises(BlockingIOError):
+                fcntl.flock(probe.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        conn2 = sqlite3.connect(fresh / "scheduled_windows.db", timeout=0)
+        try:
+            with pytest.raises(sqlite3.OperationalError, match="locked"):
+                conn2.execute("BEGIN IMMEDIATE")
+        finally:
+            conn2.close()
+        return (109, 110)
+
+    with pytest.raises(ValueError, match="first_window_publication_requires_future_start"):
+        publish_or_load_live_epoch_window(
+            fresh, network="test", netuid=673, target_ep=1, is_recovery=False,
+            sealed_window=None, journal_window=None, finalized_block=98, current_block=100,
+            isolated_worker_configured=True, requested_window=(102, 122),
+            refresh_heights=_refresh,
+        )
+    assert not (fresh / "sync_window.json").exists()
+    assert not (fresh / "sync_window_test_n673_ep1.json").exists()
+
+    published = publish_or_load_live_epoch_window(
+        fresh, network="test", netuid=673, target_ep=1, is_recovery=False,
+        sealed_window=None, journal_window=None, finalized_block=98, current_block=100,
+        isolated_worker_configured=True, requested_window=None,
+        refresh_heights=_refresh,
+    )
+    assert published["commit_start_block"] == 112
+    assert published["announced_at_block"] == 110
+
+    def _never():
+        raise AssertionError("refresh_heights must not run")
+
+    loaded = publish_or_load_live_epoch_window(
+        fresh, network="test", netuid=673, target_ep=1, is_recovery=False,
+        sealed_window=None, journal_window=None, finalized_block=98, current_block=100,
+        isolated_worker_configured=True, requested_window=None,
+        refresh_heights=_never,
+    )
+    assert loaded["commit_start_block"] == 112
+
+    (fresh / "scheduled_windows.db").unlink()
+    recovered = publish_or_load_live_epoch_window(
+        fresh, network="test", netuid=673, target_ep=1, is_recovery=True,
+        sealed_window=(112, published["commit_deadline_block"]), journal_window=None,
+        finalized_block=200, current_block=202,
+        isolated_worker_configured=True, requested_window=None,
+        recovered_open_external=True,
+        refresh_heights=_never,
+    )
+    assert recovered["commit_start_block"] == 112 and recovered["announced_at_block"] == 0
+
 
 def test_legacy_unpaid_archive_recovers_without_invalid_revocation(tmp_path):
     import hashlib

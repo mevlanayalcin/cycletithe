@@ -285,17 +285,6 @@ def main() -> None:
     sealed_digest_now = sealed_digests_now[0] if sealed_digests_now else None
     sealed_policy_now = sealed_policies_now[0] if sealed_policies_now else None
 
-    chain = CycleTitheChainClient(network="test", netuid=673, offline=False)
-    try:
-        meta = chain.read_metagraph()
-        fin_blk = chain.finalized_block()
-        cur_blk = chain.current_block()
-        val_updates = [int(n["last_update"]) for n in meta["neurons"] if n["uid"] in (0, 2)]
-        min_last = min(val_updates) if val_updates else 0
-        age = fin_blk - min_last
-    finally:
-        chain.close()
-
     journal_file = state_dir / f"paired_stage_journal_ep{int(target_ep)}.json"
     peer_att_now: dict[str, dict[str, Any]] = {}
     for p_att in (db_owner, db_val1):
@@ -328,24 +317,36 @@ def main() -> None:
     if journal_win is not None:
         is_recovery = True
 
-    if not is_recovery and age < MIN_BLOCKS_INTERVAL:
-        print(f"[epoch-sync] skip: finalized={fin_blk} min_val_last_update={min_last} age={age}<{MIN_BLOCKS_INTERVAL}")
-        return
+    chain = CycleTitheChainClient(network="test", netuid=673, offline=False)
+    try:
+        meta = chain.read_metagraph()
+        fin_blk = chain.finalized_block()
+        cur_blk = chain.current_block()
+        val_updates = [int(n["last_update"]) for n in meta["neurons"] if n["uid"] in (0, 2)]
+        min_last = min(val_updates) if val_updates else 0
+        age = fin_blk - min_last
 
-    shared_window = publish_or_load_live_epoch_window(
-        state_dir,
-        network="test",
-        netuid=673,
-        target_ep=target_ep,
-        is_recovery=is_recovery,
-        sealed_window=sealed_window,
-        journal_window=journal_win,
-        finalized_block=fin_blk,
-        current_block=cur_blk,
-        isolated_worker_configured=bool(os.environ.get("CYCLETITHE_BUILD_WRAPPER", "").strip()),
-        recovered_open_external=recovered_open_now,
-        require_explicit_recovery_policy=is_recovery,
-    )
+        if not is_recovery and age < MIN_BLOCKS_INTERVAL:
+            print(f"[epoch-sync] skip: finalized={fin_blk} min_val_last_update={min_last} age={age}<{MIN_BLOCKS_INTERVAL}")
+            return
+
+        shared_window = publish_or_load_live_epoch_window(
+            state_dir,
+            network="test",
+            netuid=673,
+            target_ep=target_ep,
+            is_recovery=is_recovery,
+            sealed_window=sealed_window,
+            journal_window=journal_win,
+            finalized_block=fin_blk,
+            current_block=cur_blk,
+            isolated_worker_configured=bool(os.environ.get("CYCLETITHE_BUILD_WRAPPER", "").strip()),
+            recovered_open_external=recovered_open_now,
+            require_explicit_recovery_policy=is_recovery,
+            refresh_heights=lambda: (chain.finalized_block(), chain.current_block()),
+        )
+    finally:
+        chain.close()
 
     print(
         f"[epoch-sync] running epoch={target_ep} recovery={is_recovery} "

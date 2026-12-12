@@ -854,6 +854,7 @@ def main() -> None:
         require_explicit_recovery_policy=is_recovery_run,
         requested_window=req_win,
         window_blocks=default_win_len,
+        refresh_heights=lambda: (chain.finalized_block(), chain.current_block()),
     )
     commit_start_block = int(committed_win["commit_start_block"])
     deadline_block = int(committed_win["commit_deadline_block"])

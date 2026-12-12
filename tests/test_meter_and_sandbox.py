@@ -638,6 +638,19 @@ def test_nested_macro_imports_and_wildcards() -> None:
         with pytest.raises(SandboxSecurityError):
             validate_kernel_source(declaration + b'pub fn solve(_: &[u8], out: &mut Vec<u8>) {out.push(0);}')
 
+    for ident in ("r#helper", "örnek", "δείγμα", "e\u0301lan", "r#örnek"):
+        with pytest.raises(SandboxSecurityError, match="external_mod"):
+            validate_kernel_source(f"pub mod /* name */ {ident} /* end */ ;".encode())
+        validate_kernel_source(f"mod {ident} {{ pub fn f() {{}} }}".encode())
+
+    for attr in (
+        '#[r#path = "x"]', '#![r#path = "x"]', '#[r#cfg_attr(x, path = "x")]',
+        '#[r#no_mangle]', '#[tool::r#path = "x"]', '#[örnek::r#path = "x"]',
+    ):
+        with pytest.raises(SandboxSecurityError, match="export_attr"):
+            validate_kernel_source((attr + " mod inline {}").encode())
+        validate_kernel_source(('const DOC: &str = r##"' + attr + ' mod r#helper;"##;').encode())
+
     # Literal masking: harmless literals containing import-like text must pass
     for harmless in (
         b'pub fn solve(_: &[u8], out: &mut Vec<u8>) { out.extend_from_slice(b"use file"); }',

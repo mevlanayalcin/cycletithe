@@ -14,7 +14,7 @@ import re
 import sqlite3
 import tempfile
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 from urllib.parse import urlparse
 
 import httpx
@@ -289,6 +289,7 @@ def commit_or_load_scheduled_window(
     preloaded_legacy_window: dict[str, Any] | None = None,
     requested_window: tuple[int, int] | None = None,
     window_blocks: int = FUTURE_WINDOW_LEN_BLOCKS,
+    refresh_heights: Callable[[], tuple[int, int]] | None = None,
 ) -> dict[str, Any]:
     """Serialize read-select-publish of one immutable window per `(network, netuid, epoch)` inside
     a SQLite `BEGIN IMMEDIATE` transaction (write-once PRIMARY KEY). Fails closed on corruption
@@ -409,6 +410,15 @@ def commit_or_load_scheduled_window(
             (sealed_window is not None)
             or (journal_window is not None)
         )
+        # Only first publication needs a live read. Both the publication
+        # lock and SQLite write transaction may have delayed this call.
+        if refresh_heights is not None and not has_verified_recovery:
+            fresh_fin, fresh_cur = refresh_heights()
+            if any(type(h) is not int or h < 0 for h in (fresh_fin, fresh_cur)):
+                raise TypeError("invalid_refreshed_window_heights")
+            if fresh_cur < max(fresh_fin, current_block, finalized_block):
+                raise RuntimeError("inconsistent_refreshed_window_heights")
+            finalized_block, current_block = fresh_fin, fresh_cur
         head_blk = max(int(current_block), int(finalized_block))
 
         if norm_req is not None:
@@ -524,6 +534,7 @@ def publish_or_load_live_epoch_window(
     require_explicit_recovery_policy: bool = False,
     requested_window: tuple[int, int] | None = None,
     window_blocks: int = FUTURE_WINDOW_LEN_BLOCKS,
+    refresh_heights: Callable[[], tuple[int, int]] | None = None,
 ) -> dict[str, Any]:
     """Single authoritative publication entry point shared by BOTH direct runner and scheduled sync.
 
@@ -607,6 +618,7 @@ def publish_or_load_live_epoch_window(
                 preloaded_legacy_window=preloaded_legacy,
                 requested_window=requested_window,
                 window_blocks=window_blocks,
+                refresh_heights=refresh_heights,
             )
             # Only after SQLite verifies bounds and policy can either copy be
             # repaired. A crash between writes may leave the heights different.

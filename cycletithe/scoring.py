@@ -228,7 +228,7 @@ def compute_validator_digest(validator_hotkey: str, cost_matrix: dict[str, Any])
     return h.hexdigest()
 
 
-def _consume_literal_suffix(text: str, idx: int) -> int:
+def _consume_rust_identifier(text: str, idx: int) -> int:
     """Consume an identifier when present, including Unicode continuation characters."""
     if idx >= len(text) or not text[idx].isidentifier():
         return idx
@@ -242,7 +242,7 @@ def _consume_rust_raw_ident(text: str, idx: int) -> int | None:
     """Consume r#identifier as one token, distinct from a raw string opener."""
     if not text.startswith("r#", idx):
         return None
-    end = _consume_literal_suffix(text, idx + 2)
+    end = _consume_rust_identifier(text, idx + 2)
     return end if end > idx + 2 else None
 
 
@@ -303,7 +303,7 @@ def strip_rust_comments(src_bytes: bytes, *, mask_literals: bool = False) -> str
                         out[literal_start:] = [" "]
                     else:
                         out.append("#" * raw_hashes)
-                    end_j = _consume_literal_suffix(text, j)
+                    end_j = _consume_rust_identifier(text, j)
                     if end_j > j:
                         out.append(text[j:end_j])
                     i = end_j
@@ -322,7 +322,7 @@ def strip_rust_comments(src_bytes: bytes, *, mask_literals: bool = False) -> str
                 in_str = False
                 if mask_literals:
                     out[literal_start:] = [" "]
-                end_j = _consume_literal_suffix(text, i + 1)
+                end_j = _consume_rust_identifier(text, i + 1)
                 if end_j > i + 1:
                     out.append(text[i + 1 : end_j])
                 i = end_j
@@ -340,7 +340,7 @@ def strip_rust_comments(src_bytes: bytes, *, mask_literals: bool = False) -> str
                 in_char = False
                 if mask_literals:
                     out[literal_start:] = [" "]
-                end_j = _consume_literal_suffix(text, i + 1)
+                end_j = _consume_rust_identifier(text, i + 1)
                 if end_j > i + 1:
                     out.append(text[i + 1 : end_j])
                 i = end_j
@@ -389,7 +389,7 @@ def strip_rust_comments(src_bytes: bytes, *, mask_literals: bool = False) -> str
                 i += 1
                 continue
             if i + 2 < n and text[i + 2] == "'" and nxt != "'":
-                end_j = _consume_literal_suffix(text, i + 3)
+                end_j = _consume_rust_identifier(text, i + 3)
                 out.append(" " + text[i + 3:end_j] if mask_literals else text[i:end_j])
                 i = end_j
                 continue
@@ -450,7 +450,7 @@ def canonicalize_kernel(src_bytes: bytes) -> bytes:
                     j += 1
                 if hashes == raw_hashes:
                     out.append("#" * raw_hashes)
-                    end_j = _consume_literal_suffix(stripped, j)
+                    end_j = _consume_rust_identifier(stripped, j)
                     if end_j > j:
                         out.append(stripped[j:end_j])
                     i = end_j
@@ -469,7 +469,7 @@ def canonicalize_kernel(src_bytes: bytes) -> bytes:
             if ch == '"':
                 in_str = False
                 prev_space = False
-                end_j = _consume_literal_suffix(stripped, i + 1)
+                end_j = _consume_rust_identifier(stripped, i + 1)
                 if end_j > i + 1:
                     out.append(stripped[i + 1 : end_j])
                 i = end_j
@@ -486,7 +486,7 @@ def canonicalize_kernel(src_bytes: bytes) -> bytes:
             if ch == "'":
                 in_char = False
                 prev_space = False
-                end_j = _consume_literal_suffix(stripped, i + 1)
+                end_j = _consume_rust_identifier(stripped, i + 1)
                 if end_j > i + 1:
                     out.append(stripped[i + 1 : end_j])
                 i = end_j
@@ -534,7 +534,7 @@ def canonicalize_kernel(src_bytes: bytes) -> bytes:
                 i += 1
                 continue
             if i + 2 < n and stripped[i + 2] == "'" and nxt != "'":
-                end_j = _consume_literal_suffix(stripped, i + 3)
+                end_j = _consume_rust_identifier(stripped, i + 3)
                 out.append(stripped[i:end_j])
                 prev_space = False
                 i = end_j
